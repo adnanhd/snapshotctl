@@ -18,10 +18,56 @@ run() {
         exit 1
     fi
 
+    # Parse options
+    local delete_flag=false
     local snapshot=""
-    if [ $# -gt 0 ]; then
-        snapshot="$1"
+    local exclude_params=()
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --delete)
+                delete_flag=true
+                shift
+                ;;
+            --exclude=*)
+                exclude_params+=("$1")
+                shift
+                ;;
+            --exclude)
+                shift
+                if [ $# -gt 0 ]; then
+                    exclude_params+=(--exclude="$1")
+                    shift
+                fi
+                ;;
+            *)
+                if [ -z "$snapshot" ]; then
+                    snapshot="$1"
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    # If snapshot provided, validate it exists
+    if [ -n "$snapshot" ]; then
+        local valid=false
+        for snap in "${snapshots[@]}"; do
+            if [ "$snap" = "$snapshot" ]; then
+                valid=true
+                break
+            fi
+        done
+        if [ "$valid" = false ]; then
+            echo "Error: Snapshot '$snapshot' not found."
+            echo "Available snapshots:"
+            for snap in "${snapshots[@]}"; do
+                echo "  - $snap"
+            done
+            exit 1
+        fi
     else
+        # Interactive selection
         echo "Available snapshots:"
         local i=1
         for snap in "${snapshots[@]}"; do
@@ -36,19 +82,26 @@ run() {
         snapshot="${snapshots[$((choice-1))]}"
     fi
 
-    # Build exclusion parameters
-    local exclude_params=()
-    if declare -p EXCLUDES >/dev/null 2>&1; then
-        for ex in "${EXCLUDES[@]}"; do
-            exclude_params+=(--exclude="$ex")
-        done
-    else
-        exclude_params+=(--exclude=".cache" --exclude="tmp" --exclude="__pycache__")
+    local snapshot_path="${data_dir}/${snapshot}"
+
+    # Confirm before restore
+    echo "This will restore snapshot '${snapshot}' to: $(pwd)"
+    if [ "$delete_flag" = true ]; then
+        echo "WARNING: --delete flag is set. Files not in the snapshot will be DELETED."
+    fi
+    read -rp "Continue? [yN] " ans
+    if [[ ! "$ans" =~ ^[Yy]$ ]]; then
+        echo "Aborted."
+        exit 0
     fi
 
-    local snapshot_path="${data_dir}/${snapshot}"
+    # Build rsync command
+    local rsync_opts=(--archive --verbose)
+    if [ "$delete_flag" = true ]; then
+        rsync_opts+=(--delete)
+    fi
+
     echo "Restoring snapshot '${snapshot}' from '${snapshot_path}' to the current directory..."
-    rsync "${snapshot_path}/" "./" \
-        --archive --verbose --delete "${exclude_params[@]}"
+    rsync "${snapshot_path}/" "./" "${rsync_opts[@]}" "${exclude_params[@]}"
     echo "Restore completed."
 }

@@ -55,27 +55,23 @@ perform_backup() {
         DRY_RUN_FLAG="--dry-run"
     fi
 
-    # Build exclusion parameters
-    local exclude_params=()
-    if declare -p EXCLUDES >/dev/null 2>&1; then
-        for ex in "${EXCLUDES[@]}"; do
-            exclude_params+=(--exclude="$ex")
-        done
-    else
-        exclude_params+=(--exclude=".cache" --exclude="tmp" --exclude="__pycache__")
-    fi
+    # Build exclusion parameters using common.sh function
+    build_exclude_params "rsync"
 
     echo "Starting backup of '${source_dir}' to '${backup_path}'..."
     rsync $DRY_RUN_FLAG --partial --archive --verbose --delete \
         "${source_dir}/" \
         "${LINK_DEST_PARAM[@]}" \
-        "${exclude_params[@]}" \
+        "${EXCLUDE_PARAMS[@]}" \
         --log-file="${log_file}" \
         "${backup_path}"
 
     if [ "$DRY_RUN" != true ]; then
         echo "Updating 'latest' symlink..."
-        rm -rf "${latest_link}"
+        # Use rm -f to safely remove symlink (not rm -rf which could delete directory contents)
+        if [ -L "${latest_link}" ] || [ -e "${latest_link}" ]; then
+            rm -f "${latest_link}"
+        fi
         ln -s "${backup_path}" "${latest_link}"
     fi
 

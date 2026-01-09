@@ -9,14 +9,8 @@ run() {
         exit 1
     }
     cd "$repo_root" || exit 1
-    source ".myrsyncbackup" || {
-        echo "Error: .myrsyncbackup not found."
-        exit 1
-    }
-    if [ -z "${BACKUP_DIR:-}" ]; then
-        echo "Invalid .myrsyncbackup file (BACKUP_DIR not defined)."
-        exit 1
-    fi
+
+    require_config ".myrsyncbackup" BACKUP_DIR
 
     data_dir="${BACKUP_DIR}/data"
 
@@ -28,17 +22,11 @@ run() {
     fi
 
     echo "Available snapshots:"
-    local i=1
-    for snap in "${snapshots[@]}"; do
-        echo "  $i) $snap"
-        ((i++))
-    done
-    read -rp "Enter the number of the snapshot to check size: " choice
-    if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#snapshots[@]}" ]; then
-        echo "Invalid selection."
+    if select_from_list "Enter the number of the snapshot to check size: " snapshots "snapshot"; then
+        snapshot="$SELECTED_VALUE"
+    else
         exit 1
     fi
-    snapshot="${snapshots[$((choice-1))]}"
 
     echo "Size information for snapshot '$snapshot':"
     du -sh "${data_dir}/${snapshot}"
