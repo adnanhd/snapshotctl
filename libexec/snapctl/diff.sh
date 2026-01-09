@@ -58,9 +58,10 @@ run() {
 
     if [ "$snapshot1" = "current" ]; then
         echo "Comparing live state (current directory) with snapshot '$snapshot2'..."
-        diff -r "$(pwd)" "${data_dir}/${snapshot2}"
+        diff -r "$(pwd)" "${data_dir}/${snapshot2}" || true
     else
         echo "Comparing snapshot '$snapshot1' with snapshot '$snapshot2'..."
-        diff -r "${data_dir}/${snapshot1}" "${data_dir}/${snapshot2}"
+        diff -r "${data_dir}/${snapshot1}" "${data_dir}/${snapshot2}" || true
     fi
+    echo "Diff complete."
 }

@@ -57,9 +57,12 @@ Commands:
         --all      : Remove all snapshots.
       If no option is given, interactive mode is used.
 
-  restore [<snapshot>]
+  restore [<snapshot>] [--delete] [--exclude=<pattern>]
       Restore a backup snapshot from the repository to the current directory.
       If <snapshot> is not provided, an interactive menu will allow you to choose one.
+      Options:
+        --delete         : Delete files not present in the snapshot (dangerous!)
+        --exclude=<pat>  : Exclude files matching pattern from restore
 
   log [<log-index-or-substring>]
       Display a backup log file.
@@ -75,6 +78,9 @@ Commands:
 
   size
       Display the size (du -sh) of a snapshot.
+
+  check
+      Verify integrity of backup snapshots (check for broken symlinks, readability).
 
 Common options:
   --dry-run      Simulate actions without making any changes.
@@ -93,7 +99,7 @@ COMMAND="$1"
 shift
 
 case "$COMMAND" in
-    init|snapshot|prune|restore|diff|size|log|list)
+    init|snapshot|prune|restore|diff|size|log|list|check)
         if [ ! -f "$LIBEXEC_DIR/${COMMAND}.sh" ]; then
             echo "Error: Command module for '$COMMAND' not found."
             exit 1
