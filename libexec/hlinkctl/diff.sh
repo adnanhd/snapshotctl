@@ -1,4 +1,4 @@
-# snapctl diff command
+# hlinkctl diff command
 # Compare two snapshots
 
 run() {

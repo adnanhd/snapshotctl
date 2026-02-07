@@ -1,4 +1,4 @@
-# snapctl restore command
+# hlinkctl restore command
 # Restore a backup snapshot to the current directory
 
 run() {

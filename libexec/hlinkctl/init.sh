@@ -1,4 +1,4 @@
-# snapctl init command
+# hlinkctl init command
 # Initialize a backup repository
 
 run() {

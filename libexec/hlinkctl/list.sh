@@ -1,4 +1,4 @@
-# snapctl list command
+# hlinkctl list command
 # List all available backup snapshots
 
 run() {

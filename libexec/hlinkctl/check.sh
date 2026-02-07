@@ -1,4 +1,4 @@
-# snapctl check command
+# hlinkctl check command
 # Verify integrity of backup snapshots
 
 run() {

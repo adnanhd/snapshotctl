@@ -1,4 +1,4 @@
-# snapctl size command
+# hlinkctl size command
 # Display the size of a snapshot using du -sh
 
 run() {

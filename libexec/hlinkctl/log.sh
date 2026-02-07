@@ -1,4 +1,4 @@
-# snapctl log command
+# hlinkctl log command
 # Display a backup log file
 
 run() {

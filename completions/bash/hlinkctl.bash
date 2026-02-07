@@ -1,7 +1,7 @@
 #!/bin/bash
-# Bash completion for snapctl (rsync backup script)
+# Bash completion for hlinkctl (rsync backup script)
 
-_snapctl() {
+_hlinkctl() {
     local cur prev subcommands opts
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -35,4 +35,4 @@ _snapctl() {
     return 0
 }
 
-complete -F _snapctl snapctl
+complete -F _hlinkctl hlinkctl

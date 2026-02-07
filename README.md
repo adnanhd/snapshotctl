@@ -1,4 +1,4 @@
-# snapctl
+# hlinkctl
 
 A command-line tool for managing incremental backups using [rsync](https://rsync.samba.org/) with hard-link-based snapshots.
 
@@ -15,12 +15,12 @@ A command-line tool for managing incremental backups using [rsync](https://rsync
 ## Repository Structure
 
 ```
-snapctl/
-├── snapctl                    # Main script
+hlinkctl/
+├── hlinkctl                    # Main script
 ├── lib/                       # Shared libraries (git submodule)
 │   ├── common.sh
 │   └── prune.sh
-├── libexec/snapctl/           # Command modules
+├── libexec/hlinkctl/           # Command modules
 │   ├── init.sh
 │   ├── snapshot.sh
 │   ├── prune.sh
@@ -31,8 +31,8 @@ snapctl/
 │   ├── log.sh
 │   └── list.sh
 ├── completions/
-│   ├── bash/snapctl.bash
-│   └── fish/snapctl.fish
+│   ├── bash/hlinkctl.bash
+│   └── fish/hlinkctl.fish
 ├── Makefile
 └── README.md
 ```
@@ -41,7 +41,7 @@ snapctl/
 
 ```bash
 git clone --recurse-submodules <repo-url>
-cd snapctl
+cd hlinkctl
 make install
 ```
 
@@ -55,9 +55,9 @@ make PREFIX=/usr/local install
 
 | Component | Default Location |
 |-----------|------------------|
-| Script (`snapctl`) | `~/.local/bin/` |
-| Libraries (`lib/*.sh`) | `~/.local/lib/snapctl/` |
-| Command modules (`libexec/`) | `~/.local/libexec/snapctl/` |
+| Script (`hlinkctl`) | `~/.local/bin/` |
+| Libraries (`lib/*.sh`) | `~/.local/lib/hlinkctl/` |
+| Command modules (`libexec/`) | `~/.local/libexec/hlinkctl/` |
 | Bash completions | `~/.local/share/bash-completion/completions/` |
 | Fish completions | `~/.config/fish/completions/` |
 
@@ -71,33 +71,33 @@ make uninstall
 
 ```bash
 # Initialize a backup repository
-snapctl init /path/to/your/project
+hlinkctl init /path/to/your/project
 
 # Create a snapshot
-snapctl snapshot [--dry-run] [--force-full]
+hlinkctl snapshot [--dry-run] [--force-full]
 
 # Prune old snapshots
-snapctl prune                 # Interactive mode
-snapctl prune --last 3        # Remove newest 3
-snapctl prune --first 3       # Remove oldest 3
-snapctl prune --older 30      # Remove older than 30 days
-snapctl prune --newer 7       # Remove newer than 7 days
-snapctl prune --all           # Remove all
+hlinkctl prune                 # Interactive mode
+hlinkctl prune --last 3        # Remove newest 3
+hlinkctl prune --first 3       # Remove oldest 3
+hlinkctl prune --older 30      # Remove older than 30 days
+hlinkctl prune --newer 7       # Remove newer than 7 days
+hlinkctl prune --all           # Remove all
 
 # Restore a snapshot
-snapctl restore                           # Interactive selection
-snapctl restore 2024-01-15_10:30:00       # Specific snapshot
-snapctl restore --delete                  # Delete files not in snapshot (dangerous!)
-snapctl restore --exclude=.git            # Exclude patterns
+hlinkctl restore                           # Interactive selection
+hlinkctl restore 2024-01-15_10:30:00       # Specific snapshot
+hlinkctl restore --delete                  # Delete files not in snapshot (dangerous!)
+hlinkctl restore --exclude=.git            # Exclude patterns
 
 # Compare snapshots
-snapctl diff                  # Press Enter for current state vs snapshot
+hlinkctl diff                  # Press Enter for current state vs snapshot
 
 # Other commands
-snapctl check                 # Verify snapshot integrity
-snapctl size                  # Show snapshot size
-snapctl log                   # View backup logs
-snapctl list                  # List all snapshots
+hlinkctl check                 # Verify snapshot integrity
+hlinkctl size                  # Show snapshot size
+hlinkctl log                   # View backup logs
+hlinkctl list                  # List all snapshots
 ```
 
 ## Configuration

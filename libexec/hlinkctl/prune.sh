@@ -1,4 +1,4 @@
-# snapctl prune command
+# hlinkctl prune command
 # Prune backup snapshots from the repository
 
 # Source the shared prune library

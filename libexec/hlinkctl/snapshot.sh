@@ -1,4 +1,4 @@
-# snapctl snapshot command
+# hlinkctl snapshot command
 # Create a new backup snapshot
 
 perform_backup() {
