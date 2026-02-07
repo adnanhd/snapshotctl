@@ -1,4 +1,4 @@
-# rsnap init command
+# snapctl init command
 # Initialize a backup repository
 
 run() {

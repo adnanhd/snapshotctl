@@ -1,4 +1,4 @@
-# rsnap snapshot command
+# snapctl snapshot command
 # Create a new backup snapshot
 
 perform_backup() {

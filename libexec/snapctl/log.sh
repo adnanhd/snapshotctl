@@ -1,4 +1,4 @@
-# rsnap log command
+# snapctl log command
 # Display a backup log file
 
 run() {

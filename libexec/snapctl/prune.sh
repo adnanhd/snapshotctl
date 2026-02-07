@@ -1,4 +1,4 @@
-# rsnap prune command
+# snapctl prune command
 # Prune backup snapshots from the repository
 
 # Source the shared prune library

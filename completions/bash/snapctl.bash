@@ -1,7 +1,7 @@
 #!/bin/bash
-# Bash completion for rsnap (rsync backup script)
+# Bash completion for snapctl (rsync backup script)
 
-_rsnap() {
+_snapctl() {
     local cur prev subcommands opts
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -35,4 +35,4 @@ _rsnap() {
     return 0
 }
 
-complete -F _rsnap rsnap
+complete -F _snapctl snapctl

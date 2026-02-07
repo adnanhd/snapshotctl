@@ -1,4 +1,4 @@
-# rsnap list command
+# snapctl list command
 # List all available backup snapshots
 
 run() {

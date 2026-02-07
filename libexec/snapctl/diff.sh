@@ -1,4 +1,4 @@
-# rsnap diff command
+# snapctl diff command
 # Compare two snapshots
 
 run() {

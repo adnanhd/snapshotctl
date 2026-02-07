@@ -1,4 +1,4 @@
-# rsnap size command
+# snapctl size command
 # Display the size of a snapshot using du -sh
 
 run() {

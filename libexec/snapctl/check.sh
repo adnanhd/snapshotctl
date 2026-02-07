@@ -1,4 +1,4 @@
-# rsnap check command
+# snapctl check command
 # Verify integrity of backup snapshots
 
 run() {
