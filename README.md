@@ -40,7 +40,7 @@ hlinkctl/
 ## Installation
 
 ```bash
-git clone --recurse-submodules <repo-url>
+git clone --recurse-submodules git@github.com:adnanhd/hlinkctl.git
 cd hlinkctl
 make install
 ```
