@@ -2,6 +2,7 @@
 # Compare two snapshots
 
 run() {
+    reject_options diff "$@"
     local repo_root snapshot1 snapshot2 data_dir
 
     repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {

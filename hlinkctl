@@ -35,7 +35,7 @@ fi
 
 usage() {
     cat <<'EOF'
-usage: hlinkctl [--dry-run] [--force-full] <command> ...
+usage: hlinkctl <command> [<options>]
 
 hlinkctl - Incremental Backups using rsync
 
@@ -43,9 +43,15 @@ Commands:
   init [<path>]
       Initialize a backup repository for <path> (or the current directory if not provided).
       This creates a .myrsyncbackup configuration file and sets up the backup storage structure.
+      It takes no options.
 
   snapshot [--dry-run] [--force-full]
       Create a new backup snapshot for the repository defined in the current directory (or its nearest parent).
+      A parent directory's repository, if there is one, is then snapshotted with the same options.
+      Options:
+        --dry-run     : Simulate the snapshot; nothing is written, here or in a parent repository.
+        --force-full  : Copy every file instead of hard-linking unchanged ones to the latest snapshot.
+        --create      : Same as --force-full.
 
   prune [options]
       Prune backup snapshots.
@@ -58,7 +64,8 @@ Commands:
       If no option is given, interactive mode is used.
 
   restore [<snapshot>] [--delete] [--exclude=<pattern>]
-      Restore a backup snapshot from the repository to the current directory.
+      Restore a backup snapshot into the repository root (the directory holding .myrsyncbackup),
+      from whichever directory it is run.
       If <snapshot> is not provided, an interactive menu will allow you to choose one.
       Options:
         --delete         : Delete files not present in the snapshot (dangerous!)
@@ -83,16 +90,16 @@ Commands:
       Verify integrity of backup snapshots (check for broken symlinks, readability).
 
 Common options:
-  --dry-run      Simulate actions without making any changes.
-  --force-full   Force a full backup (do not use incremental linking).
   -h, --help     Show this help message and exit.
+
+Every other option belongs to one command and goes after it.
 EOF
-    exit 1
+    exit "${1:-0}"
 }
 
 # Main command dispatcher
 if [ $# -lt 1 ]; then
-    usage
+    usage 1 >&2
 fi
 
 COMMAND="$1"
@@ -108,10 +115,10 @@ case "$COMMAND" in
         run "$@"
         ;;
     -h|--help)
-        usage
+        usage 0
         ;;
     *)
-        echo "Unknown command: $COMMAND"
-        usage
+        echo "Unknown command: $COMMAND" >&2
+        usage 1 >&2
         ;;
 esac

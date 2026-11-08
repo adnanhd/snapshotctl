@@ -1,0 +1,172 @@
+.\" Template for hlinkctl.1: scripts/gen-docs.py fills in the marked parts
+.\" from the dispatcher, libexec/hlinkctl/*.sh and lib/*.sh, reading them only.
+.TH HLINKCTL 1 2026-11-08 "hlinkctl" "User Commands"
+.SH NAME
+hlinkctl \- incremental rsync snapshots of a directory tree, unchanged files hard-linked
+.SH SYNOPSIS
+.\" @generated synopsis
+.SH DESCRIPTION
+.B hlinkctl
+keeps a series of snapshots per backed-up directory.
+.B init
+marks a directory as a backup source by writing a
+.I .myrsyncbackup
+file into it, see
+.BR hlinkctl.myrsyncbackup (5),
+and creates its storage directory under
+.BR $RSYNC_BACKUP_ROOT ,
+named after the directory's absolute path with every
+.B /
+turned into
+.B !
+(and every
+.B !
+doubled).
+.PP
+Every other command looks for the nearest
+.I .myrsyncbackup
+in the current directory or its parents, changes into that directory,
+and reads the file.
+Snapshots live in
+.IR $BACKUP_DIR/data/<time> ,
+with
+.I data/latest
+a symbolic link to the newest; a command that needs a snapshot and is
+given none lists them and asks for one by number.
+.PP
+Arguments are read only after the command; the dispatcher itself knows
+only
+.BR \-h " and " \-\-help .
+Every command refuses an option it does not know with status 2 before it
+does anything, and every command takes
+.BR \-h " and " \-\-help .
+.SH OPTIONS
+.\" @generated options
+.SH COMMANDS
+.\" @generated commands
+.\" @prose snapshot
+.PP
+The snapshot is named after the time it starts,
+.IR YYYY\-MM\-DD_HH:MM:SS ,
+and written with
+.B rsync \-\-archive \-\-delete \-\-partial
+from
+.BR SOURCE_DIR ,
+leaving out the
+.B EXCLUDES
+of
+.IR .myrsyncbackup ;
+files unchanged since
+.I data/latest
+are hard links to it
+.RB ( \-\-link\-dest ).
+.B \-\-force\-full
+and
+.B \-\-create
+copy everything instead.
+The rsync log goes to
+.IR $BACKUP_DIR/logs/<time>.log .
+.B \-\-dry\-run
+is passed to
+.BR rsync ;
+it creates no directory, writes no log and leaves
+.I latest
+alone.
+.PP
+When a directory above the repository root has a
+.I .myrsyncbackup
+of its own, a snapshot is then taken there too, with the same options: a
+.B \-\-dry\-run
+stays a dry run in the parent, and
+.B \-\-force\-full
+copies the parent in full too.
+.\" @end
+.\" @prose restore
+.PP
+The snapshot is copied with
+.B rsync \-\-archive
+into the repository root, the directory that holds
+.IR .myrsyncbackup ,
+from whichever directory below it the command runs, after a
+confirmation.
+The snapshot holds the whole tree, so that is where it belongs.
+.\" @end
+.\" @prose prune
+.PP
+Each snapshot directory is removed.
+In interactive mode the snapshots are listed and the numbers to remove
+are read, or
+.BR all ;
+both modes ask for confirmation first.
+.\" @end
+.\" @prose diff
+.PP
+The two snapshots, or the live directory and a snapshot, are compared
+with
+.BR "diff \-r" .
+.\" @end
+.\" @prose log
+.PP
+The log is shown with
+.BR less (1).
+.\" @end
+.SH EXIT STATUS
+.TP
+.B 0
+Success, also
+.BR \-h " / " \-\-help
+after any command or none, and
+.B init
+on a directory that already has a
+.IR .myrsyncbackup ,
+and
+.B restore
+when the confirmation is declined.
+.TP
+.B 1
+No command or an unknown command (the usage text goes to standard
+error), no
+.I .myrsyncbackup
+was found, a selection was invalid,
+.B check
+found a broken snapshot, or another error.
+A failing
+.B rsync
+ends the run with its own status.
+.TP
+.B 2
+An option the command does not know,
+.B init
+given an option, more than one path or a path that is not a directory,
+or
+.B prune
+given more than one of its options, or one without its number.
+.TP
+.B 3
+.I .myrsyncbackup
+is missing or does not set a variable the command needs.
+.SH ENVIRONMENT
+.TP
+.B RSYNC_BACKUP_ROOT
+Where
+.B init
+creates storage directories; default
+.IR ~/.rsync_backups .
+.SH FILES
+.TP
+.I .myrsyncbackup
+The backup source's configuration, in the directory it backs up; see
+.BR hlinkctl.myrsyncbackup (5).
+.TP
+.I $BACKUP_DIR/data/<time>/
+.TQ
+.I $BACKUP_DIR/data/latest
+The snapshots, and a link to the newest.
+.TP
+.I $BACKUP_DIR/logs/*.log
+One rsync log per snapshot, read by
+.BR log .
+.SH SEE ALSO
+.BR hlinkctl.myrsyncbackup (5),
+.BR rsync (1),
+.BR dedupctl (1)

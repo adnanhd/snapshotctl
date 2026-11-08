@@ -2,6 +2,7 @@
 # List all available backup snapshots
 
 run() {
+    reject_options list "$@"
     local repo_root
     repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {
         echo "No backup repository found in the current directory or its parents (missing .myrsyncbackup)."

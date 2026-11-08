@@ -1,31 +1,40 @@
 # hlinkctl snapshot command
 # Create a new backup snapshot
 
+# parse_snapshot_options: set DRY_RUN and FORCE_FULL from the options and
+# refuse anything else, so that a mistyped flag never turns into a real
+# snapshot.
+parse_snapshot_options() {
+    DRY_RUN=false
+    FORCE_FULL=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run)
+                DRY_RUN=true
+                ;;
+            --force-full|--create)
+                FORCE_FULL=true
+                ;;
+            -h|--help)
+                usage 0
+                ;;
+            *)
+                die "snapshot: unknown option '$1'" $EXIT_INVALID_ARGS
+                ;;
+        esac
+        shift
+    done
+}
+
 perform_backup() {
     local source_dir="$1"
     shift
     local backup_dir="$1"
     shift
 
-    local DRY_RUN=false
-    local FORCE_FULL=false
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --dry-run)
-                DRY_RUN=true
-                shift
-                ;;
-            --force-full|--create)
-                FORCE_FULL=true
-                shift
-                ;;
-            *)
-                echo "Unknown option: $1"
-                shift
-                ;;
-        esac
-    done
+    # "$@" is the command line's options, already checked by
+    # parse_snapshot_options; they are passed on unchanged to a parent
+    # repository's snapshot below, so a --dry-run stays a dry run there.
 
     local DATETIME
     DATETIME=$(date '+%Y-%m-%d_%H:%M:%S')
@@ -33,7 +42,11 @@ perform_backup() {
     local data_dir="${backup_dir}/data"
     local logs_dir="${backup_dir}/logs"
 
-    mkdir -p "${data_dir}" "${logs_dir}"
+    # A dry run creates no directory and writes no log: it must leave the
+    # backup storage as it was.
+    if [ "$DRY_RUN" != true ]; then
+        mkdir -p "${data_dir}" "${logs_dir}"
+    fi
 
     local backup_path="${data_dir}/${DATETIME}"
     local latest_link="${data_dir}/latest"
@@ -50,9 +63,11 @@ perform_backup() {
     fi
 
     local DRY_RUN_FLAG=""
+    local LOG_PARAM=(--log-file="${log_file}")
     if [ "$DRY_RUN" = true ]; then
         echo "Dry run mode enabled. No changes will be made."
         DRY_RUN_FLAG="--dry-run"
+        LOG_PARAM=()
     fi
 
     # Build exclusion parameters using common.sh function
@@ -63,7 +78,7 @@ perform_backup() {
         "${source_dir}/" \
         "${LINK_DEST_PARAM[@]}" \
         "${EXCLUDE_PARAMS[@]}" \
-        --log-file="${log_file}" \
+        "${LOG_PARAM[@]}" \
         "${backup_path}"
 
     if [ "$DRY_RUN" != true ]; then
@@ -78,7 +93,10 @@ perform_backup() {
     echo "Backup of '${source_dir}' completed."
 
     local parent_repo
-    parent_repo=$(find_parent_repo "${source_dir}" ".myrsyncbackup") || true
+    # Search from the repository root (the current directory), not from
+    # SOURCE_DIR: a SOURCE_DIR below the root would find this repository's
+    # own .myrsyncbackup and snapshot it again.
+    parent_repo=$(find_parent_repo "$(pwd)" ".myrsyncbackup") || true
     if [ -n "${parent_repo:-}" ]; then
         echo "Found parent backup repository at '${parent_repo}'."
         echo "Initiating backup for the parent repository..."
@@ -87,6 +105,8 @@ perform_backup() {
 }
 
 run() {
+    parse_snapshot_options "$@"
+
     local repo_root
     repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {
         echo "No backup repository found in the current directory or its parents (missing .myrsyncbackup)."

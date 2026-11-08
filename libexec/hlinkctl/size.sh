@@ -2,6 +2,7 @@
 # Display the size of a snapshot using du -sh
 
 run() {
+    reject_options size "$@"
     local repo_root snapshot data_dir
 
     repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {

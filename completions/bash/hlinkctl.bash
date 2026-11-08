@@ -17,7 +17,7 @@ _hlinkctl() {
 
     # Provide extra options for some subcommands.
     case "${COMP_WORDS[1]}" in
-        init|snapshot)
+        snapshot)
             opts="--dry-run --force-full --create"
             ;;
         prune)

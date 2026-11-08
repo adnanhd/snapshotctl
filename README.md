@@ -60,6 +60,20 @@ make PREFIX=/usr/local install
 | Command modules (`libexec/`) | `~/.local/libexec/hlinkctl/` |
 | Bash completions | `~/.local/share/bash-completion/completions/` |
 | Fish completions | `~/.config/fish/completions/` |
+| Zsh completions | `~/.local/share/zsh/site-functions/` |
+| Manual pages | `~/.local/share/man/man1/`, `~/.local/share/man/man5/` |
+
+### Manual Pages and Zsh Completion
+
+`man hlinkctl` documents every command and option, and `man 5 hlinkctl.myrsyncbackup` the configuration file. man-db finds `~/.local/share/man` from `~/.local/bin` on `PATH`. Zsh has `/usr/local/share/zsh/site-functions` on its default `fpath`; for `~/.local`, add `fpath=(~/.local/share/zsh/site-functions $fpath)` before `compinit`.
+
+The section-1 pages and the zsh completion are generated from the source by `scripts/gen-docs.py`, which reads the dispatcher, `libexec/` and `lib/` and never runs the tools; it also prints where the hand-written bash and fish completions disagree with the code. Rerun it after changing a command or an option:
+
+```bash
+python3 scripts/gen-docs.py
+```
+
+The prose of each page is in `man/<command>.1.in`; the section-5 pages are written by hand.
 
 ### Uninstall
 
@@ -84,7 +98,7 @@ hlinkctl prune --older 30      # Remove older than 30 days
 hlinkctl prune --newer 7       # Remove newer than 7 days
 hlinkctl prune --all           # Remove all
 
-# Restore a snapshot
+# Restore a snapshot into the repository root (where .myrsyncbackup is)
 hlinkctl restore                           # Interactive selection
 hlinkctl restore 2024-01-15_10:30:00       # Specific snapshot
 hlinkctl restore --delete                  # Delete files not in snapshot (dangerous!)

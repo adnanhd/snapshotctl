@@ -1,24 +1,8 @@
 # hlinkctl restore command
-# Restore a backup snapshot to the current directory
+# Restore a backup snapshot into the repository root
 
 run() {
-    local repo_root
-    repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {
-        echo "No backup repository found in the current directory or its parents (missing .myrsyncbackup)."
-        exit 1
-    }
-    cd "$repo_root" || exit 1
-
-    require_config ".myrsyncbackup" BACKUP_DIR
-
-    local data_dir="${BACKUP_DIR}/data"
-    mapfile -t snapshots < <(find "${data_dir}" -maxdepth 1 -mindepth 1 -type d ! -name "latest" -printf "%f\n" | sort)
-    if [ ${#snapshots[@]} -eq 0 ]; then
-        echo "No snapshots available to restore."
-        exit 1
-    fi
-
-    # Parse options
+    # Parse options first, so that a bad option is refused before anything else
     local delete_flag=false
     local snapshot=""
     local exclude_params=()
@@ -40,6 +24,12 @@ run() {
                     shift
                 fi
                 ;;
+            -h|--help)
+                usage 0
+                ;;
+            -*)
+                die "restore: unknown option '$1'" $EXIT_INVALID_ARGS
+                ;;
             *)
                 if [ -z "$snapshot" ]; then
                     snapshot="$1"
@@ -48,6 +38,22 @@ run() {
                 ;;
         esac
     done
+
+    local repo_root
+    repo_root=$(find_repo_root "$(pwd)" ".myrsyncbackup") || {
+        echo "No backup repository found in the current directory or its parents (missing .myrsyncbackup)."
+        exit 1
+    }
+    cd "$repo_root" || exit 1
+
+    require_config ".myrsyncbackup" BACKUP_DIR
+
+    local data_dir="${BACKUP_DIR}/data"
+    mapfile -t snapshots < <(find "${data_dir}" -maxdepth 1 -mindepth 1 -type d ! -name "latest" -printf "%f\n" | sort)
+    if [ ${#snapshots[@]} -eq 0 ]; then
+        echo "No snapshots available to restore."
+        exit 1
+    fi
 
     # If snapshot provided, validate it exists
     if [ -n "$snapshot" ]; then
@@ -101,7 +107,7 @@ run() {
         rsync_opts+=(--delete)
     fi
 
-    echo "Restoring snapshot '${snapshot}' from '${snapshot_path}' to the current directory..."
+    echo "Restoring snapshot '${snapshot}' from '${snapshot_path}' into the repository root '$(pwd)'..."
     rsync "${snapshot_path}/" "./" "${rsync_opts[@]}" "${exclude_params[@]}"
     echo "Restore completed."
 }
