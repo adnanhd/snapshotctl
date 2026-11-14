@@ -17,6 +17,14 @@ run() {
             printf '%s\tbroken-symlinks\t%s\n' "$id" "$broken"
         fi
     done < <(snapshot_dates)
+    while IFS= read -r id; do
+        case "$id" in
+            .partial-*) printf '%s\tincomplete\n' "$id" ;;
+            .deleting-*) printf '%s\tpartly-deleted\n' "$id" ;;
+            *) continue ;;
+        esac
+        errors=$((errors + 1))
+    done < <(find "$data" -mindepth 1 -maxdepth 1 -name '.*' -printf '%f\n' 2>/dev/null | LC_ALL=C sort)
     if [ -L "$data/latest" ] && [ ! -d "$data/latest" ]; then
         printf 'latest\tbroken\n'
         errors=$((errors + 1))

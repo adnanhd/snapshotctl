@@ -1,7 +1,8 @@
 # snapshotctl delete: delete the snapshots named on standard input
 
 run() {
-    local id
+    local id data
+    local -a failed=()
     parse_dry_run delete "$@"
     read_ids
     [ ${#IDS[@]} -gt 0 ] || return 0
@@ -14,11 +15,19 @@ run() {
         return 0
     fi
     open_log
+    data="$BACKUP_DIR/data"
+    # A snapshot leaves the listing at once by its rename; what cannot be
+    # removed afterwards stays as data/.deleting-ID, which check reports.
     for id in "${IDS[@]}"; do
-        rm -rf "${BACKUP_DIR:?}/data/$id"
-        say "deleted snapshot $id"
+        if mv -T -- "$data/$id" "$data/.deleting-$id" && remove_tree "$data/.deleting-$id"; then
+            say "deleted snapshot $id"
+        else
+            failed+=("$id")
+            say "could not delete all of snapshot $id"
+        fi
     done
     relink_latest
+    [ ${#failed[@]} -eq 0 ] || die "not deleted in full: ${failed[*]}"
 }
 
 # relink_latest: point data/latest at the newest snapshot left, or remove it

@@ -88,11 +88,20 @@ EOF
     exit "${1:-0}"
 }
 
-# snapshot_dates: "id<TAB>date" of every snapshot in BACKUP_DIR/data, oldest first
+# snapshot_dates: "id<TAB>date" of every snapshot in BACKUP_DIR/data, oldest
+# first; a hidden directory there is a snapshot being written or deleted
 snapshot_dates() {
     [ -d "$BACKUP_DIR/data" ] || return 0
-    find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort |
+    find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
         awk '{ date = $0; sub(/_/, "T", date); print $0 "\t" date }'
+}
+
+# remove_tree DIR: remove DIR, a snapshot or a part of one, read-only
+# directories in it included; its files keep their modes, since other
+# snapshots share them as hard links
+remove_tree() {
+    find "$1" -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null || true
+    rm -rf -- "$1"
 }
 
 # with_sizes: every record read on stdin, its snapshot's size in bytes appended
