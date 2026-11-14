@@ -1,5 +1,23 @@
 # snapshotctl restore: copy a snapshot, or paths in it, back
 
+show_help() {
+    cat <<'HELP'
+Usage:
+  snapshotctl restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
+
+Copy snapshot <id>, its number or its full name, or only the given paths
+in it, into the source directory.
+
+Options:
+  -n, --dry-run    Report what would be copied and write nothing.
+  --to <dir>       Restore into <dir> instead.
+  --delete         Also delete what the snapshot does not hold, if the
+                   newest snapshot holds it unchanged.
+  --exclude <pat>  Leave out files matching <pat>.
+HELP
+    exit 0
+}
+
 run() {
     local id="" target="" DRY_RUN=false delete=false path snapshot
     local -a paths=() options=() sources=()
@@ -18,7 +36,7 @@ run() {
                 options+=(--exclude="$2")
                 shift
                 ;;
-            -h|--help) usage 0 ;;
+            -h|--help) show_help ;;
             -*) die "restore: unknown option '$1'" $EXIT_INVALID_ARGS ;;
             *) if [ -z "$id" ]; then id="$1"; else paths+=("$1"); fi ;;
         esac
@@ -28,7 +46,7 @@ run() {
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "$id"
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
-    snapshot="$BACKUP_DIR/data/$id"
+    snapshot="$BACKUP_DIR/data/${NAMES[0]}"
     sources=("$snapshot/")
     if [ ${#paths[@]} -gt 0 ]; then
         sources=()
@@ -45,14 +63,14 @@ run() {
         options+=(--delete)
     fi
     if [ "$DRY_RUN" = true ]; then
-        say "would restore snapshot $id into $target"
+        say "would restore snapshot ${NUMBERS[0]} into $target"
         rsync --dry-run --archive --itemize-changes "${options[@]}" "${sources[@]}" "$target/" >&2
         return 0
     fi
     open_log
     mkdir -p "$target"
     rsync --archive --log-file="$LOG_FILE" "${options[@]}" "${sources[@]}" "$target/"
-    say "restored snapshot $id into $target"
+    say "restored snapshot ${NUMBERS[0]} into $target"
 }
 
 # protect_excluded: keep rsync --delete off the paths left out of the
@@ -60,7 +78,7 @@ run() {
 # with what is in them; a protect rule, unlike an exclude, still restores
 # what the snapshot holds
 protect_excluded() {
-    local pattern record="$BACKUP_DIR/excludes/$id"
+    local pattern record="$BACKUP_DIR/excludes/${NAMES[0]}"
     local -a patterns=()
     if [ -f "$record" ]; then
         mapfile -d '' -t patterns <"$record"

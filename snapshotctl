@@ -2,7 +2,7 @@
 #
 # snapshotctl - incremental rsync snapshots, unchanged files hard-linked
 #
-# Commands: initialise, create, list, delete, restore, diff, check
+# Commands: init, create, status, list, delete, restore, diff, check
 # Run 'snapshotctl --help' for more information.
 #
 
@@ -33,74 +33,146 @@ else
 fi
 source "$LIB_DIR/common.sh"
 
-RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$HOME/.rsync_backups}"
+RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync "$HOME/.rsync_backups")}"
 
 usage() {
     cat <<'EOF'
-usage: snapshotctl <command> [<options>]
+usage: snapshotctl [-C <dir>] <command> [<options>]
 
-snapshotctl - incremental rsync snapshots, unchanged files hard-linked
-
-Commands:
-  initialise [-n] [<path>]
-      Make <path>, or the current directory, a backup source.
-      It writes the .myrsyncbackup of the directory and creates its storage directory.
-      init is an alias.
-      Options:
-        -n, --dry-run : Report what would be written and write nothing.
-
-  create [-n] [--force-full]
-      Copy the source into a new snapshot and print its record.
-      Files unchanged since the latest snapshot are hard links to it.
-      A parent directory's repository, if there is one, is then snapshotted with the same options.
-      Options:
-        -n, --dry-run : Report what would be copied and write nothing, here or in a parent repository.
-        --force-full  : Copy every file instead of hard-linking unchanged ones.
-
+  init [-n] [<path>]            make a directory a backup source
+  create [-n]                   copy the source into a new snapshot
+  status                        print the source and its storage
   list [--older N] [--newer N] [--first N] [--last N]
-      Print one record per snapshot, oldest first: id, date, size in bytes.
-      Options:
-        --older N : Only the snapshots older than N days.
-        --newer N : Only the snapshots newer than N days.
-        --first N : Then only the oldest N of those.
-        --last N  : Then only the newest N of those.
+                                print each snapshot: number, date, size
+  delete [-n] [<id>...]         delete the snapshots named or piped in
+  restore [-n] [--to <dir>] ... <id> [<path>...]
+                                copy a snapshot, or paths in it, back
+  diff <id> [<id2>]             print the paths that differ
+  check                         print the problems found
 
-  delete [-n]
-      Delete the snapshots whose ids begin the lines read on standard input.
-      It reads the records list prints, and does nothing without input.
-      Options:
-        -n, --dry-run : Report what would be deleted and delete nothing.
+  -C <dir> run in <dir>; -n report only, write nothing; -h this help
 
-  restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
-      Copy snapshot <id>, or only the given paths in it, into the source directory.
-      Options:
-        -n, --dry-run   : Report what would be copied and write nothing.
-        --to <dir>      : Restore into <dir> instead.
-        --delete        : Also delete what the snapshot does not hold, if the newest snapshot holds it unchanged.
-        --exclude <pat> : Leave out files matching <pat>.
+  snapshotctl init && snapshotctl create
+  snapshotctl list --older 30 | snapshotctl delete -n
 
-  diff <id> [<id2>]
-      Print one record per path that differs from snapshot <id> to <id2>.
-      Without <id2> the live source is compared: path, then added, removed or modified.
-
-  check
-      Print one record per problem found in the snapshots.
-      A problem is an unreadable snapshot, broken symbolic links in one, a missing or broken latest link, or what an incomplete create or delete left.
-
-Common options:
-  -h, --help     Show this help message and exit.
-
-Every other option belongs to one command and goes after it.
+snapshotctl <command> --help and man snapshotctl for the details.
 EOF
     exit "${1:-0}"
 }
 
-# snapshot_dates: "id<TAB>date" of every snapshot in BACKUP_DIR/data, oldest
-# first; a hidden directory there is a snapshot being written or deleted
-snapshot_dates() {
+# A snapshot is the directory data/N_YYYY-MM-DD_HHMMSS of BACKUP_DIR, N its
+# number; versions before numbers named it YYYY-MM-DD_HH:MM:SS. A hidden
+# directory there is a snapshot being written or deleted.
+NUMBERED='^[1-9][0-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]$'
+UNNUMBERED='^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$'
+
+# snapshot_entries: "number<TAB>date<TAB>name" of every snapshot, by
+# number, the date YYYY-MM-DD HH:MM:SS; one not numbered yet shows the
+# number number_snapshots gives it, the next after the last given, in time order
+snapshot_entries() {
+    local last
     [ -d "$BACKUP_DIR/data" ] || return 0
+    last=$(last_number)
     find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
-        awk '{ date = $0; sub(/_/, "T", date); print $0 "\t" date }'
+        LC_ALL=C awk -v OFS='\t' -v last="$last" -v numbered="$NUMBERED" -v unnumbered="$UNNUMBERED" '
+            $0 ~ numbered {
+                n = substr($0, 1, index($0, "_") - 1) + 0
+                d = substr($0, length(n) + 2)
+                if (n > last) last = n
+                print n, substr(d, 1, 10) " " substr(d, 12, 2) ":" substr(d, 14, 2) ":" substr(d, 16, 2), $0
+            }
+            $0 ~ unnumbered { old[++k] = $0 }
+            END { for (i = 1; i <= k; i++) print last + i, substr(old[i], 1, 10) " " substr(old[i], 12), old[i] }' |
+        LC_ALL=C sort -t "$(printf '\t')" -k1,1n
+}
+
+# last_number: the last number a snapshot was given, kept in BACKUP_DIR/sequence; 0 before the first
+last_number() {
+    local n=""
+    [ ! -s "$BACKUP_DIR/sequence" ] || read -r n <"$BACKUP_DIR/sequence" || true
+    [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    printf '%s\n' "$n"
+}
+
+# next_number: NUMBER, the one after the last given, every one shown and
+# every one a hidden copy holds, so that no number comes back after a delete
+next_number() {
+    local last top
+    last=$(last_number)
+    top=$({
+        snapshot_entries | cut -f1
+        [ ! -d "$BACKUP_DIR/data" ] ||
+            find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -name '.*' -printf '%f\n' |
+            sed -n 's/^\.[a-z]*-\([1-9][0-9]*\)_.*/\1/p'
+    } | sort -n | tail -n 1)
+    NUMBER=$((${top:-0} > last ? ${top:-0} + 1 : last + 1))
+}
+
+# lock_sequence, unlock_sequence: take and give back the lock on
+# BACKUP_DIR/sequence, so that two runs never give out one number
+lock_sequence() {
+    exec {SEQUENCE_FD}>>"$BACKUP_DIR/sequence"
+    flock "$SEQUENCE_FD"
+}
+unlock_sequence() {
+    exec {SEQUENCE_FD}>&-
+}
+
+# number_snapshots: rename every snapshot not numbered yet to
+# N_YYYY-MM-DD_HHMMSS, N the number snapshot_entries shows for it, its
+# excludes record with it, and keep N in BACKUP_DIR/sequence; with
+# DRY_RUN=true only say what it would rename
+number_snapshots() {
+    local number date name new renamed=false
+    while IFS=$'\t' read -r number date name; do
+        [[ "$name" == *:* ]] || continue
+        new="${number}_${date:0:10}_${date:11:2}${date:14:2}${date:17:2}"
+        if [ "$DRY_RUN" = true ]; then
+            say "would give snapshot $name the number $number, renaming it $new"
+            continue
+        fi
+        mv -T -- "$BACKUP_DIR/data/$name" "$BACKUP_DIR/data/$new"
+        if [ -e "$BACKUP_DIR/excludes/$name" ]; then
+            mv -T -- "$BACKUP_DIR/excludes/$name" "$BACKUP_DIR/excludes/$new"
+        fi
+        printf '%s\n' "$number" >"$BACKUP_DIR/sequence"
+        say "gave snapshot $name the number $number, renamed it $new"
+        renamed=true
+    done < <(snapshot_entries)
+    [ "$renamed" = false ] || relink_latest
+}
+
+# require_snapshot ID...: NUMBERS and NAMES, the number and the name of
+# the snapshot each ID names by its number or its name, once each; dies
+# unless every ID names one
+require_snapshot() {
+    local entries id found
+    local -a missing=()
+    NUMBERS=() NAMES=()
+    entries=$(snapshot_entries)
+    for id in "$@"; do
+        found=$(ID="$id" LC_ALL=C awk -F '\t' '$1 "" == ENVIRON["ID"] "" || $3 "" == ENVIRON["ID"] "" { print $1 "\t" $3; exit }' <<<"$entries")
+        if [ -z "$found" ]; then
+            missing+=("$id")
+        elif [[ " ${NUMBERS[*]} " != *" ${found%%$'\t'*} "* ]]; then
+            NUMBERS+=("${found%%$'\t'*}")
+            NAMES+=("${found#*$'\t'}")
+        fi
+    done
+    [ ${#missing[@]} -eq 0 ] || die "no such snapshot: ${missing[*]}"
+}
+
+# relink_latest: point data/latest at the newest snapshot, unless it points
+# at one, or remove it when there is none
+relink_latest() {
+    local latest="$BACKUP_DIR/data/latest" newest
+    [ ! -d "$latest" ] || return 0
+    newest=$(snapshot_entries | tail -n 1 | cut -f3)
+    if [ -n "$newest" ]; then
+        ln -sfn "$BACKUP_DIR/data/$newest" "$latest"
+    else
+        rm -f "$latest"
+    fi
 }
 
 # remove_tree DIR: remove DIR, a snapshot or a part of one, read-only
@@ -111,32 +183,45 @@ remove_tree() {
     rm -rf -- "$1"
 }
 
-# with_sizes: every record read on stdin, its snapshot's size in bytes appended
+# with_sizes: every entry "number<TAB>date<TAB>name" read on stdin as the
+# record "number<TAB>date<TAB>size", the size in bytes of the snapshot
 with_sizes() {
-    local record
-    local -a records dirs=()
-    mapfile -t records
-    [ ${#records[@]} -gt 0 ] || return 0
-    for record in "${records[@]}"; do
-        dirs+=("$BACKUP_DIR/data/${record%%$'\t'*}")
+    local entry
+    local -a entries dirs=()
+    mapfile -t entries
+    [ ${#entries[@]} -gt 0 ] || return 0
+    for entry in "${entries[@]}"; do
+        dirs+=("$BACKUP_DIR/data/${entry##*$'\t'}")
     done
-    paste <(printf '%s\n' "${records[@]}") <(du -s -l -b "${dirs[@]}" | cut -f1)
+    paste <(printf '%s\n' "${entries[@]}" | cut -f1,2) <(du -s -l -b "${dirs[@]}" | cut -f1)
 }
 
-# require_snapshot ID...: die unless every ID names a snapshot
-require_snapshot() {
-    local known
-    known=$(snapshot_dates | cut -f1)
-    require_known "$@" <<<"$known"
-}
-
-[ $# -ge 1 ] || usage 1 >&2
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -C)
+            [ $# -gt 1 ] || die "-C needs a directory." $EXIT_INVALID_ARGS
+            cd -- "$2" 2>/dev/null || die "cannot change into '$2'." $EXIT_INVALID_ARGS
+            shift 2
+            ;;
+        -h|--help) usage 0 ;;
+        -*)
+            echo "$PROG: unknown option '$1'" >&2
+            usage "$EXIT_INVALID_ARGS" >&2
+            ;;
+        *) break ;;
+    esac
+done
+# with no command, the status of the source here, then the help
+if [ $# -eq 0 ]; then
+    status=0
+    ( source "$MODULE_DIR/status.sh" && run ) || status=$?
+    usage "$status"
+fi
 COMMAND="$1"
 shift
 case "$COMMAND" in
-    init|initialise) source "$MODULE_DIR/initialise.sh" ;;
-    create|list|delete|restore|diff|check) source "$MODULE_DIR/$COMMAND.sh" ;;
-    -h|--help) usage 0 ;;
+    init|initialise) source "$MODULE_DIR/init.sh" ;;
+    create|status|list|delete|restore|diff|check) source "$MODULE_DIR/$COMMAND.sh" ;;
     *)
         echo "$PROG: unknown command '$COMMAND'" >&2
         usage 1 >&2
