@@ -20,6 +20,7 @@ run() {
     # removed afterwards stays as data/.deleting-ID, which check reports.
     for id in "${IDS[@]}"; do
         if mv -T -- "$data/$id" "$data/.deleting-$id" && remove_tree "$data/.deleting-$id"; then
+            rm -f -- "$BACKUP_DIR/excludes/$id"
             say "deleted snapshot $id"
         else
             failed+=("$id")

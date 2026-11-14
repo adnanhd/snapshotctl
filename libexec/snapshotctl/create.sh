@@ -16,6 +16,7 @@ run() {
     id=$(date '+%Y-%m-%d_%H:%M:%S')
     partial="$data/.partial-$id"
     [ ! -e "$data/$id" ] || die "snapshot $id exists already."
+    [ ! -e "$partial" ] || die "$partial is left from an earlier create; check reports it."
     if [ "$FORCE_FULL" = false ] && [ -d "$data/latest" ]; then
         link_dest=(--link-dest="$data/latest")
     fi
@@ -25,25 +26,39 @@ run() {
         rsync --dry-run --archive --itemize-changes "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$data/$id" >&2 || status=$?
     else
-        # The copy is hidden until rsync has finished it: rsync status 24
-        # only says that files vanished from the source meanwhile.
+        # The copy is hidden until rsync has finished with it. Status 23
+        # (files it could not read) and 24 (files that vanished) are
+        # warnings: the snapshot is kept, and rsync names those files on
+        # stderr and in the log.
         open_log
         mkdir -p "$data"
         rsync --archive --partial --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$partial" || status=$?
-        if [ "$status" -eq 0 ] || [ "$status" -eq 24 ]; then
+        if [ "$status" -eq 0 ] || [ "$status" -eq 23 ] || [ "$status" -eq 24 ]; then
+            record_excludes "$id"
             mv -T -- "$partial" "$data/$id"
             ln -sfn "$data/$id" "$data/latest"
-            [ "$status" -eq 0 ] || say "files vanished from $REPO_ROOT while snapshot $id was copied"
+            [ "$status" -eq 0 ] ||
+                say "snapshot $id of $REPO_ROOT lacks the files rsync named above (rsync status $status)"
             say "created snapshot $id of $REPO_ROOT"
             printf '%s\t%s\n' "$id" "${id/_/T}" | with_sizes
         else
             remove_tree "$partial" || say "could not remove all of $partial"
         fi
     fi
-    [ "$status" -ne 24 ] || status=0
-    [ "$status" -eq 0 ] || say "snapshot $id of $REPO_ROOT is incomplete (rsync status $status), so none is kept"
+    case "$status" in 23|24) status=0 ;; esac
+    [ "$status" -eq 0 ] || say "snapshot $id of $REPO_ROOT failed (rsync status $status), so none is kept"
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"
     return "$parent"
+}
+
+# record_excludes ID: keep the patterns left out of snapshot ID in
+# BACKUP_DIR/excludes/ID, NUL-separated, for restore --delete to protect
+record_excludes() {
+    mkdir -p "$BACKUP_DIR/excludes"
+    : >"$BACKUP_DIR/excludes/$1"
+    if [ ${#EXCLUDE_PATTERNS[@]} -gt 0 ]; then
+        printf '%s\0' "${EXCLUDE_PATTERNS[@]}" >"$BACKUP_DIR/excludes/$1"
+    fi
 }
