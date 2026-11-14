@@ -261,22 +261,54 @@ def test_create_hard_links_what_is_unchanged_and_force_full_copies_it(sandbox: S
     assert outer[1] != outer[2] and nested[1] != nested[2]
 
 
-def test_create_keeps_no_incomplete_snapshot_and_still_creates_in_the_parent(sandbox: Sandbox) -> None:
+def test_create_keeps_a_snapshot_with_files_rsync_could_not_read(sandbox: Sandbox) -> None:
     inner = sandbox.source / "inner"
     sandbox.populate()
-    with open(sandbox.source / CONFIG, "a") as config:
-        config.write("EXCLUDES=(locked)\n")
-    listed, parent_listed, latest = (sandbox.run_ok("list", cwd=inner).stdout, sandbox.run_ok("list").stdout,
-                                     os.readlink(sandbox.data(inner) / "latest"))
+    parent_listed = sandbox.run_ok("list").stdout
     (inner / "locked").write_text("unreadable\n")
     (inner / "locked").chmod(0)
     sandbox.wait_for_a_new_second()
     result = sandbox.run("create", cwd=inner)
-    assert (result.returncode, result.stdout) == (23, "")
-    assert sandbox.run_ok("list", cwd=inner).stdout == listed
-    assert os.readlink(sandbox.data(inner) / "latest") == latest
-    assert not [path for path in sandbox.data(inner).iterdir() if path.name.startswith(".")]
+    assert result.returncode == 0 and "locked" in result.stderr
+    snapshot_id = record_ids(result.stdout)[0]
+    assert newest(sandbox, inner) == snapshot_id
+    assert os.readlink(sandbox.data(inner) / "latest") == str(sandbox.data(inner) / snapshot_id)
+    assert (sandbox.data(inner) / snapshot_id / "b.txt").exists()
+    logs = (sandbox.home / ".local/state/snapshotctl").iterdir()
+    assert any("locked" in log.read_text(errors="replace") for log in logs)
     assert len(record_ids(sandbox.run_ok("list").stdout)) == len(record_ids(parent_listed)) + 1
+
+
+def shim(box: Sandbox, name: str, script: str) -> None:
+    """A command NAME in front of the real one on the sandbox's PATH."""
+    directory = box.root / "shims"
+    directory.mkdir(exist_ok=True)
+    (directory / name).write_text("#!/bin/sh\n" + script)
+    (directory / name).chmod(0o755)
+    box.env["PATH"] = f"{directory}:{box.env['PATH']}"
+
+
+def test_create_discards_its_copy_on_an_rsync_error(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    sandbox.run_ok("create")
+    listed, latest = sandbox.run_ok("list").stdout, os.readlink(sandbox.data() / "latest")
+    shim(sandbox, "rsync", f'{shutil.which("rsync")} "$@"\nexit 12\n')
+    sandbox.wait_for_a_new_second()
+    result = sandbox.run("create")
+    assert (result.returncode, result.stdout) == (12, "")
+    assert sandbox.run_ok("list").stdout == listed and os.readlink(sandbox.data() / "latest") == latest
+    assert not [path for path in sandbox.data().iterdir() if path.name.startswith(".")]
+
+
+def test_create_leaves_a_copy_of_an_earlier_run_alone(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    shim(sandbox, "date", f'case "$1" in +%Y-%m-%d_%H:%M:%S) echo 2030-01-01_00:00:00 ;; '
+                          f'*) exec {shutil.which("date")} "$@" ;; esac\n')
+    partial = sandbox.data() / ".partial-2030-01-01_00:00:00"
+    (partial / "kept").mkdir(parents=True)
+    result = sandbox.run("create")
+    assert (result.returncode, result.stdout) == (1, "")
+    assert (partial / "kept").is_dir() and sandbox.run_ok("list").stdout == ""
 
 
 def test_delete_removes_read_only_snapshots_and_goes_on_past_a_failure(sandbox: Sandbox) -> None:
@@ -386,17 +418,17 @@ def storage_names(function: str, paths: list[str]) -> list[str]:
     """What FUNCTION of lib/common.sh makes of every one of PATHS."""
     script = f'source "$0" && for path in "$@"; do {function} "$path"; done'
     output = subprocess.run(["bash", "-c", script, str(ROOT / "lib" / "common.sh"), *paths],
-                            capture_output=True, text=True, check=True).stdout
+                            capture_output=True, text=True, errors="surrogateescape", check=True).stdout
     return output.split("\n")[:-1]
 
 
 @settings(max_examples=100)
-@given(paths=st.lists(st.text(alphabet="/!%_aF2\n", min_size=1, max_size=8).map(lambda text: "/" + text),
+@given(paths=st.lists(st.text(alphabet="/!%_aF2\n\u015f", min_size=1, max_size=300).map(lambda text: "/" + text),
                       min_size=2, max_size=6, unique=True))
-def test_storage_names_are_one_to_one_and_never_old_names(paths: list[str]) -> None:
+def test_storage_names_are_one_to_one_short_and_never_old_names(paths: list[str]) -> None:
     names = storage_names("safe_name", paths)
     assert len(set(names)) == len(paths)
-    assert not [name for name in names if "/" in name or "\n" in name]
+    assert not [name for name in names if "/" in name or "\n" in name or len(os.fsencode(name)) > 200]
     plain = [path for path in paths if "\n" not in path]
     assert not set(storage_names("safe_name", plain)) & set(storage_names("old_safe_name", plain))
 
@@ -458,3 +490,133 @@ def test_completions_know_the_init_alias() -> None:
               f'COMP_CWORD=2; _{TOOL.name}; printf "%s\\n" "${{COMPREPLY[@]}}"')
     offered = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.split()
     assert {"-n", "--dry-run"} <= set(offered)
+
+
+def test_restore_brings_back_what_the_snapshot_holds_whatever_excludes_says_now(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    (sandbox.source / "data/big").mkdir(parents=True)
+    (sandbox.source / "data/big/f").write_text("the only copy\n")
+    snapshot_id = record_ids(sandbox.run_ok("create").stdout)[0]
+    with open(sandbox.source / CONFIG, "a") as config:
+        config.write("EXCLUDES=(big)\n")
+    shutil.rmtree(sandbox.source / "data")
+    sandbox.run_ok("restore", snapshot_id)
+    assert (sandbox.source / "data/big/f").read_text() == "the only copy\n"
+
+
+def test_restore_delete_spares_what_the_snapshot_left_out(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    config = sandbox.source / CONFIG
+    plain = config.read_text()
+    config.write_text(plain + "EXCLUDES=(build)\n")
+    (sandbox.source / "build").mkdir()
+    (sandbox.source / "build/x").write_text("built\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    config.write_text(plain)
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    sandbox.run_ok("restore", "--delete", first)
+    assert (sandbox.source / "build/x").exists()
+    (sandbox.data().parent / "excludes" / first).unlink()
+    config.write_text(plain + "EXCLUDES=(build)\n")
+    sandbox.run_ok("restore", "--delete", first)
+    assert (sandbox.source / "build/x").exists()
+    config.write_text(plain)
+    sandbox.run_ok("restore", "--delete", first)
+    assert not (sandbox.source / "build/x").exists()
+
+
+def test_restore_delete_refusal_holds_for_a_name_that_is_not_utf8(sandbox: Sandbox) -> None:
+    sandbox.env["LC_ALL"] = "C.UTF-8"
+    sandbox.run_ok("initialise")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    name = sandbox.source / os.fsdecode(b"caf\xe9")
+    name.write_text("in no snapshot\n")
+    for flags in (["-n"], []):
+        result = sandbox.run("restore", *flags, "--delete", first)
+        assert (result.returncode, result.stdout) == (1, "") and name.exists()
+
+
+def long_directory(root: Path) -> Path:
+    """A directory whose path fits in one file name the old way, a / being one
+    byte, but not percent-encoded, a / being three."""
+    directory = root / "w"
+    while len(os.fsencode(directory)) < 230:
+        directory = directory / "dd"
+    directory.mkdir(parents=True)
+    (directory / "f.txt").write_text("deep\n")
+    return directory
+
+
+def test_long_paths_keep_their_names_under_name_max(sandbox: Sandbox) -> None:
+    old_repository = long_directory(sandbox.root / "old-made")
+    sandbox.run_ok("init", tool=sandbox.old_tool(), cwd=old_repository)
+    sandbox.run_ok("snapshot", tool=sandbox.old_tool(), cwd=old_repository)
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create", cwd=old_repository)
+    assert len(record_ids(sandbox.run_ok("list", cwd=old_repository).stdout)) == 2
+    new_repository = long_directory(sandbox.root / "new-made")
+    sandbox.run_ok("initialise", cwd=new_repository)
+    sandbox.run_ok("create", cwd=new_repository)
+    names = [path.name for path in sandbox.backups.iterdir()]
+    names += [path.name for path in (sandbox.home / ".local/state/snapshotctl").iterdir()]
+    assert len(names) == 4 and max(len(os.fsencode(name)) for name in names) <= 255
+
+
+MAKE_DIRECTORIES = {"BINDIR": "bin", "LIBDIR": f"lib/{TOOL.name}", "BASH_COMPLETIONS_DIR": "share/bash-completion/completions",
+                    "FISH_COMPLETIONS_DIR": "share/fish/vendor_completions.d", "ZSH_COMPLETIONS_DIR": "share/zsh/site-functions",
+                    "MAN1DIR": "share/man/man1", "MAN5DIR": "share/man/man5", "OLD_FISH_COMPLETIONS_DIR": "old-fish"}
+OLD_PROG, CONFIG_NAME = "hlinkctl", "myrsyncbackup"
+
+
+def make(target: str, prefix: Path, **overrides: str) -> subprocess.CompletedProcess[str]:
+    """make TARGET with PREFIX and every directory the Makefile writes inside PREFIX."""
+    directories = {"PREFIX": str(prefix), **{name: str(prefix / path) for name, path in MAKE_DIRECTORIES.items()},
+                   **overrides}
+    assert all(Path(path).is_relative_to(prefix.parent) for path in directories.values())
+    env = {name: value for name, value in os.environ.items()
+           if name not in directories and name not in ("DESTDIR", "MAKEFLAGS")}
+    return subprocess.run(["make", "-s", target, "DESTDIR=", *(f"{name}={path}" for name, path in directories.items())],
+                          cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+def test_install_replaces_a_link_and_not_what_it_points_at(tmp_path: Path) -> None:
+    prefix, checkout = tmp_path / "prefix", tmp_path / "checkout-copy"
+    shutil.copy(TOOL, checkout)
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "bin" / TOOL.name).symlink_to(checkout)
+    assert make("install", prefix, LIBDIR=str(tmp_path / "elsewhere")).returncode == 0
+    installed = prefix / "bin" / TOOL.name
+    assert not installed.is_symlink() and checkout.read_bytes() == TOOL.read_bytes()
+    result = subprocess.run([str(installed), "list"], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1 and f"no {CONFIG}" in result.stderr
+
+
+def test_list_old_shows_what_uninstall_old_removes(tmp_path: Path) -> None:
+    prefix = tmp_path / "prefix"
+    assert make("install", prefix).returncode == 0
+    installed = sorted(path for path in prefix.rglob("*") if not path.is_dir())
+    old = [prefix / "bin" / OLD_PROG, prefix / "lib" / OLD_PROG, prefix / "libexec" / OLD_PROG,
+           prefix / "old-fish" / f"{OLD_PROG}.fish", prefix / f"share/man/man1/{OLD_PROG}.1",
+           prefix / f"share/man/man5/{OLD_PROG}.{CONFIG_NAME}.5"]
+    for path in old:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("old\n")
+    dangling = prefix / "share/bash-completion/completions" / OLD_PROG
+    dangling.symlink_to(tmp_path / "gone")
+    assert sorted(make("list-old", prefix).stdout.splitlines()) == sorted(map(str, old + [dangling]))
+    assert make("uninstall-old", prefix).returncode == 0
+    assert make("list-old", prefix).stdout == ""
+    assert sorted(path for path in prefix.rglob("*") if not path.is_dir()) == installed
+
+
+def test_fish_completes_directories_after_initialise(tmp_path: Path) -> None:
+    if shutil.which("fish") is None:
+        pytest.skip("fish is not installed")
+    (tmp_path / "subdir").mkdir()
+    script = (f"source {ROOT}/completions/fish/{TOOL.name}.fish; "
+              f"complete -C '{TOOL.name} initialise su'; complete -C '{TOOL.name} init su'")
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path)}
+    offered = subprocess.run(["fish", "--no-config", "-c", script], cwd=tmp_path, env=env,
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert offered == ["subdir/", "subdir/"]
