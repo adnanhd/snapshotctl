@@ -161,7 +161,9 @@ On any other rsync status the copy is removed and
 .B create
 ends with that status, after the parent below; so does a
 .B SOURCE_DIR
-that is no directory, with status 1.
+that is no directory or cannot be read, with status 1, which the log
+records too, and a status 23 that copied nothing, since rsync could then
+not list the source.
 A
 .I data/.partial\-<id>
 left by an earlier run is not touched: the create is refused.
@@ -286,7 +288,9 @@ the patterns were recorded has today's only.
 Of what is left to remove, every path, also one deep in a directory, must
 be in the newest snapshot,
 .IR data/latest ,
-as it is: the same type, link target or content.
+as it is: the same type, link target or content, compared without
+following a symbolic link, so that no directory on the way to the path is
+a link in the snapshot or in the target.
 When one is not, the restore writes nothing, names those paths and ends
 with status 1; a
 .B create
