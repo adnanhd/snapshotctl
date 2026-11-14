@@ -21,8 +21,9 @@ run() {
         link_dest=(--link-dest="$data/latest")
     fi
     build_exclude_params rsync
-    if [ ! -d "$SOURCE_DIR" ]; then
-        say "there is no directory $SOURCE_DIR in $REPO_ROOT to copy"
+    if [ ! -d "$SOURCE_DIR" ] || [ ! -r "$SOURCE_DIR" ] || [ ! -x "$SOURCE_DIR" ]; then
+        [ "$DRY_RUN" = true ] || open_log
+        say "$REPO_ROOT has no directory $SOURCE_DIR it can read, so no snapshot is made"
         status=1
     elif [ "$DRY_RUN" = true ]; then
         say "would create snapshot $id of $REPO_ROOT"
@@ -37,7 +38,9 @@ run() {
         mkdir -p "$data"
         rsync --archive --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$partial" || status=$?
-        if [ -d "$partial" ] && { [ "$status" -eq 0 ] || [ "$status" -eq 23 ] || [ "$status" -eq 24 ]; }; then
+        # with status 23 and nothing copied, not even the source could be listed
+        if [ -d "$partial" ] && { [ "$status" -eq 0 ] || [ "$status" -eq 24 ] ||
+                                  { [ "$status" -eq 23 ] && [ -n "$(ls -A -- "$partial")" ]; }; }; then
             keep_snapshot "$id" "$status"
             status=0
         else
