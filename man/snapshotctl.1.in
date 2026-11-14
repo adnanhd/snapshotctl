@@ -25,6 +25,10 @@ every
 and every newline
 .BR %0A ,
 so that no two directories share a name.
+A name longer than 199 bytes is cut to its first 135 bytes, followed by
+.B ~
+and the SHA\-256 of the path, 200 bytes in all, which no shorter name can
+equal; the log names below are made the same way.
 hlinkctl named it with every
 .B /
 turned into
@@ -115,14 +119,25 @@ The copy is written as
 .I data/.partial\-<id>
 and renamed to
 .I data/<id>
-when rsync has finished, with status 0, or 24, which says that files
-vanished from the source meanwhile; only then is
+when rsync has finished with it; then
 .I latest
-moved to it and its record printed.
-On any other rsync status, 23 for a file it could not read among them,
-the copy is removed and
+is moved to it and its record printed.
+rsync status 23, for files it could not read, and 24, for files that
+vanished from the source meanwhile, are warnings: the snapshot is kept
+without those files, rsync names them on standard error and in the log,
+and
+.B create
+ends with status 0.
+On any other rsync status the copy is removed and
 .B create
 ends with that status, after the parent below.
+A
+.I data/.partial\-<id>
+left by an earlier run is not touched: the create is refused.
+The patterns left out are recorded in
+.IR $BACKUP_DIR/excludes/<id> ,
+for
+.B restore \-\-delete .
 .B \-n
 runs
 .B rsync \-\-dry\-run \-\-itemize\-changes
@@ -172,6 +187,7 @@ A snapshot that cannot be removed in full stays as
 for
 .B check
 to report, the other ids are deleted, and the status is 1.
+The record of its excluded patterns goes with it.
 .I data/latest
 is then pointed at the newest snapshot left, or removed with the last one.
 .\" @end
@@ -191,13 +207,16 @@ A
 is relative to the snapshot's root and keeps its place below it
 .RB ( "rsync \-\-relative" );
 a path that leaves the snapshot is refused with status 2.
-The
+Everything the snapshot holds is restored, whatever
 .B EXCLUDES
-are left out, so that
+says today.
 .B \-\-delete
-never removes what no snapshot holds for being excluded.
-.B \-\-delete
-also removes nothing that the newest snapshot,
+removes nothing that matches the patterns recorded when the snapshot was
+made, or the
+.B EXCLUDES
+of today, which no snapshot needs to hold; a snapshot made before the
+patterns were recorded has today's only.
+It also removes nothing that the newest snapshot,
 .IR data/latest ,
 does not hold unchanged: when the restore would remove such a path, it
 writes nothing, names the paths and ends with status 1; a
@@ -285,7 +304,7 @@ A failing
 .BR rsync ,
 in
 .B create
-one whose status is not 24, ends the run with its own status.
+one whose status is not 23 or 24, ends the run with its own status.
 .TP
 .B 2
 An option the command does not know or without its value,
@@ -320,6 +339,14 @@ The backup source's configuration, in the directory it backs up; see
 .TQ
 .I $BACKUP_DIR/data/latest
 The snapshots, and a link to the newest.
+.TP
+.I $BACKUP_DIR/excludes/<id>
+The patterns left out of snapshot
+.IR <id> ,
+each ended by a NUL byte, written by
+.B create
+and removed by
+.BR delete .
 .TP
 .I $XDG_STATE_HOME/snapshotctl/<name>.log
 The log of a repository,

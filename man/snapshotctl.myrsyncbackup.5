@@ -50,7 +50,13 @@ pass to
 .B rsync
 as
 .BI \-\-exclude= pattern
-each.
+each;
+.B create
+records them with the snapshot, and
+.B restore \-\-delete
+deletes nothing they match, today's or the recorded ones.
+.B restore
+itself does not apply them: it brings back what the snapshot holds.
 When it is not set the patterns are
 .BR .cache ,
 .B tmp
