@@ -125,7 +125,7 @@ Report what would be copied and write nothing, here or in a parent repository.
 Copy every file instead of hard\-linking unchanged ones.
 .PP
 The snapshot is written with
-.B rsync \-\-archive \-\-partial
+.B rsync \-\-archive
 from
 .BR SOURCE_DIR ,
 leaving out the
@@ -151,9 +151,17 @@ without those files, rsync names them on standard error and in the log,
 and
 .B create
 ends with status 0.
+A file whose reading failed part way is left out too, never kept with
+its unread part filled with zeros, since rsync runs without
+.BR \-\-partial .
+A directory rsync could not read is kept empty and made readable and
+searchable by its owner, so that the snapshot can be listed, restored and
+deleted; a restore brings it back so.
 On any other rsync status the copy is removed and
 .B create
-ends with that status, after the parent below.
+ends with that status, after the parent below; so does a
+.B SOURCE_DIR
+that is no directory, with status 1.
 A
 .I data/.partial\-<id>
 left by an earlier run is not touched: the create is refused.
@@ -273,14 +281,18 @@ says today.
 removes nothing that matches the patterns recorded when the snapshot was
 made, or the
 .B EXCLUDES
-of today, which no snapshot needs to hold; a snapshot made before the
-patterns were recorded has today's only.
-It also removes nothing that the newest snapshot,
+of today, nor anything in a directory they match; a snapshot made before
+the patterns were recorded has today's only.
+Of what is left to remove, every path, also one deep in a directory, must
+be in the newest snapshot,
 .IR data/latest ,
-does not hold unchanged: when the restore would remove such a path, it
-writes nothing, names the paths and ends with status 1; a
+as it is: the same type, link target or content.
+When one is not, the restore writes nothing, names those paths and ends
+with status 1; a
 .B create
 first makes them safe.
+A snapshot made by an earlier version may hold a directory it could not
+read with no permissions; a restore of it ends with rsync status 23.
 .B \-n
 runs
 .B rsync \-\-dry\-run \-\-itemize\-changes

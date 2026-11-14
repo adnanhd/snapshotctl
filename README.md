@@ -24,7 +24,7 @@ snapshotctl restore --to /tmp/old "$(snapshotctl list --last 1 | cut -f1)" notes
 
 Standard output carries records only, one per line, tab-separated, id first; messages and summaries go to standard error, and an empty answer prints nothing. Every command that writes takes `-n`, which reports what it would do and writes nothing. A write's log goes to `${XDG_STATE_HOME:-~/.local/state}/snapshotctl/<repository>.log`.
 
-`create` keeps a snapshot that misses files rsync could not read or that vanished (rsync status 23 or 24): rsync names them on standard error and in the log, and `create` ends with status 0. Only an rsync error discards the copy. `restore` brings back everything a snapshot holds; `restore --delete` deletes nothing excluded, then or now, and nothing the newest snapshot does not hold unchanged.
+`create` keeps a snapshot that misses files rsync could not read or that vanished (rsync status 23 or 24): rsync names them on standard error and in the log, and `create` ends with status 0. Only an rsync error discards the copy. `restore` brings back everything a snapshot holds; `restore --delete` deletes nothing excluded, then or now, nor anything in an excluded directory, and nothing the newest snapshot does not hold unchanged. A file rsync failed to read part way is left out, never kept zero-filled.
 
 A path in a record writes a backslash, tab or newline as `\\`, `\t` or `\n`.
 
