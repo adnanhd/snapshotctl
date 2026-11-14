@@ -725,3 +725,120 @@ def test_create_without_its_source_fails_and_still_creates_in_the_parent(sandbox
     assert (result.returncode, result.stdout) == (1, "") and "no directory ./missing" in result.stderr
     assert not (sandbox.data(inner).parent / "excludes").exists() and not sandbox.data(inner).exists()
     assert len(record_ids(sandbox.run_ok("list").stdout)) == 1
+
+
+def test_restore_delete_follows_no_link_on_the_way_to_a_path(sandbox: Sandbox) -> None:
+    source = sandbox.source
+    sandbox.run_ok("initialise")
+    (source / "a").mkdir()
+    (source / "a/x").write_text("x\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (source / "a").rename(source / "b")
+    (source / "a").symlink_to(source / "b")
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    (source / "a").unlink()
+    (source / "b").rename(source / "a")
+    (source / "b").symlink_to(source / "a")
+    (source / "a/new").write_text("the only copy\n")
+    result = sandbox.run("restore", "--delete", first, "a")
+    assert result.returncode == 1 and "a/new" in result.stderr
+    assert (source / "a/new").read_text() == "the only copy\n"
+
+
+def test_restore_delete_follows_no_link_the_newest_snapshot_holds(sandbox: Sandbox) -> None:
+    source = sandbox.source
+    sandbox.run_ok("initialise")
+    with open(source / CONFIG, "a") as config:
+        config.write("EXCLUDES=(build)\n")
+    (source / "out").mkdir()
+    (source / "out/old.txt").write_text("old\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    shutil.rmtree(source / "out")
+    (source / "build").mkdir()
+    (source / "build/report.txt").write_text("report\n")
+    (source / "out").symlink_to(source / "build")
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    (source / "out").unlink()
+    (source / "out").mkdir()
+    shutil.copy(source / "build/report.txt", source / "out/report.txt")
+    result = sandbox.run("restore", "--delete", first)
+    assert result.returncode == 1 and "out/report.txt" in result.stderr
+    assert (source / "out/report.txt").exists()
+
+
+def test_restore_delete_tells_link_targets_apart_by_a_trailing_newline(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (sandbox.source / "l").symlink_to("target")
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    (sandbox.source / "l").unlink()
+    (sandbox.source / "l").symlink_to("target\n")
+    result = sandbox.run("restore", "--delete", first)
+    assert result.returncode == 1 and os.readlink(sandbox.source / "l") == "target\n"
+
+
+OPENDIR_SHIM = r"""
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+/* opendir() and fdopendir() of a directory whose path holds $EIO_DIR fail with EIO */
+static int bad(const char *name) {
+    const char *match = getenv("EIO_DIR");
+    return match && strstr(name, match);
+}
+DIR *opendir(const char *name) {
+    static DIR *(*real_opendir)(const char *);
+    if (!real_opendir) real_opendir = dlsym(RTLD_NEXT, "opendir");
+    if (bad(name)) { errno = EIO; return NULL; }
+    return real_opendir(name);
+}
+DIR *fdopendir(int fd) {
+    static DIR *(*real_fdopendir)(int);
+    char link[64], path[4096];
+    ssize_t length;
+    if (!real_fdopendir) real_fdopendir = dlsym(RTLD_NEXT, "fdopendir");
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    length = readlink(link, path, sizeof path - 1);
+    if (length > 0 && (path[length] = 0, bad(path))) { errno = EIO; return NULL; }
+    return real_fdopendir(fd);
+}
+"""
+
+
+def compiled(box: Sandbox, name: str, source: str) -> Path:
+    """SOURCE compiled into a shared object for LD_PRELOAD, or the test skipped."""
+    compiler = shutil.which("cc") or shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("no C compiler for the shim")
+    (box.root / f"{name}.c").write_text(source)
+    subprocess.run([compiler, "-shared", "-fPIC", "-o", str(box.root / f"{name}.so"), str(box.root / f"{name}.c"),
+                    "-ldl"], check=True, capture_output=True)
+    return box.root / f"{name}.so"
+
+
+@pytest.mark.parametrize("cause", ["mode", "listing"])
+def test_create_keeps_no_snapshot_of_a_source_it_cannot_list(sandbox: Sandbox, cause: str) -> None:
+    source = sandbox.source / "unlistable-source"
+    source.mkdir()
+    (source / "f").write_text("unread\n")
+    sandbox.run_ok("initialise")
+    with open(sandbox.source / CONFIG, "a") as config:
+        config.write("SOURCE_DIR=unlistable-source\n")
+    if cause == "mode":
+        source.chmod(0o100)
+    else:
+        sandbox.env.update(LD_PRELOAD=str(compiled(sandbox, "opendir", OPENDIR_SHIM)), EIO_DIR="unlistable-source")
+    result = sandbox.run("create")
+    source.chmod(0o755)
+    sandbox.env.pop("LD_PRELOAD", None)
+    assert (result.returncode, result.stdout) == ((1, "") if cause == "mode" else (23, ""))
+    assert sandbox.run_ok("list").stdout == ""
+    assert not [path for path in sandbox.data().iterdir() if path.name != "latest"] if sandbox.data().exists() else True
