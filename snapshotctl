@@ -76,7 +76,7 @@ Commands:
       Options:
         -n, --dry-run   : Report what would be copied and write nothing.
         --to <dir>      : Restore into <dir> instead.
-        --delete        : Delete files not present in the snapshot (dangerous!)
+        --delete        : Also delete what the snapshot does not hold, if the newest snapshot holds it unchanged.
         --exclude <pat> : Leave out files matching <pat>.
 
   diff <id> [<id2>]
@@ -85,7 +85,7 @@ Commands:
 
   check
       Print one record per problem found in the snapshots.
-      A problem is an unreadable snapshot, broken symbolic links in one, or a missing or broken latest link.
+      A problem is an unreadable snapshot, broken symbolic links in one, a missing or broken latest link, or what an incomplete create or delete left.
 
 Common options:
   -h, --help     Show this help message and exit.

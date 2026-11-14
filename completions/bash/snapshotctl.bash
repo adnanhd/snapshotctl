@@ -9,7 +9,7 @@ _snapshotctl() {
         [[ ${COMP_WORDS[i]} != -* ]] && { cmd=${COMP_WORDS[i]}; break; }
     done
     if [[ -z $cmd ]]; then
-        COMPREPLY=($(compgen -W "initialise create list delete restore diff check -h --help" -- "$cur"))
+        COMPREPLY=($(compgen -W "initialise create list delete restore diff check init -h --help" -- "$cur"))
         return
     fi
     case $cmd in
@@ -20,6 +20,7 @@ _snapshotctl() {
         restore) COMPREPLY=($(compgen -W "-n --dry-run --to --delete --exclude -h --help -h --help" -- "$cur")) ;;
         diff) COMPREPLY=($(compgen -W "-h --help -h --help" -- "$cur")) ;;
         check) COMPREPLY=($(compgen -W "-h --help -h --help" -- "$cur")) ;;
+        init) COMPREPLY=($(compgen -W "-n --dry-run -h --help -h --help" -- "$cur")) ;;
     esac
 }
 

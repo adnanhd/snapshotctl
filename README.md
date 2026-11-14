@@ -10,7 +10,7 @@ Incremental snapshots of a directory tree with [rsync](https://rsync.samba.org/)
 | `create [-n] [--force-full]` | Copy the source into a new snapshot and print its record. |
 | `list [--older N] [--newer N] [--first N] [--last N]` | Print one record per snapshot, oldest first: `id<TAB>date<TAB>size`. |
 | `delete [-n]` | Delete the snapshots whose ids begin the lines on standard input. |
-| `restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]` | Copy a snapshot, or paths in it, back into the source or `<dir>`. |
+| `restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]` | Copy a snapshot, or paths in it, back into the source or `<dir>`; `--delete` removes only what the newest snapshot holds unchanged, and never an excluded path. |
 | `diff <id> [<id2>]` | Print one record per changed path, `path<TAB>added\|removed\|modified`, from `<id>` to `<id2>` or to the live source. |
 | `check` | Print one record per problem found in the snapshots. |
 
@@ -23,6 +23,8 @@ snapshotctl restore --to /tmp/old "$(snapshotctl list --last 1 | cut -f1)" notes
 ```
 
 Standard output carries records only, one per line, tab-separated, id first; messages and summaries go to standard error, and an empty answer prints nothing. Every command that writes takes `-n`, which reports what it would do and writes nothing. A write's log goes to `${XDG_STATE_HOME:-~/.local/state}/snapshotctl/<repository>.log`.
+
+A path in a record writes a backslash, tab or newline as `\\`, `\t` or `\n`.
 
 `man snapshotctl` documents every command and option, and `man 5 snapshotctl.myrsyncbackup` the configuration file.
 
@@ -46,6 +48,8 @@ cd snapshotctl
 make install                  # PREFIX=~/.local by default
 make PREFIX=/usr DESTDIR=pkg install
 make uninstall
+make list-old                 # the files the old hlinkctl install left, one per line
+make uninstall-old            # remove them
 ```
 
 | Component | Installed to |
@@ -55,7 +59,7 @@ make uninstall
 | completions | `PREFIX/share/bash-completion/completions/`, `PREFIX/share/fish/vendor_completions.d/`, `PREFIX/share/zsh/site-functions/` |
 | manual pages | `PREFIX/share/man/man1/`, `PREFIX/share/man/man5/` |
 
-The script finds its modules in the source tree (`libexec/snapshotctl/`, `lib/`) or under `PREFIX/lib/snapshotctl/`. `lib/` is the submodule [backuplib](https://github.com/adnanhd/backuplib).
+`make install` writes `LIBDIR` into the installed script, so `BINDIR` and `LIBDIR` can be set apart; a copy that `make install` did not write finds its modules in the source tree (`libexec/snapshotctl/`, `lib/`) or under `PREFIX/lib/snapshotctl/`. `lib/` is the submodule [backuplib](https://github.com/adnanhd/backuplib).
 
 The section-1 page and the three completions are generated from the source by `scripts/gen-docs.py`, which reads the dispatcher, `libexec/` and `lib/` and never runs the tool; rerun it after changing a command or an option. The prose of the page is in `man/snapshotctl.1.in`; the section-5 page is written by hand.
 
@@ -69,4 +73,4 @@ runs the pytest and Hypothesis suite in `tests/`: every run gets a scratch HOME,
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the MIT License.

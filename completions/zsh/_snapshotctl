@@ -12,6 +12,7 @@ _snapshotctl() {
     'restore:Copy snapshot <id>, or only the given paths in it, into the source directory.'
     'diff:Print one record per path that differs from snapshot <id> to <id2>.'
     'check:Print one record per problem found in the snapshots.'
+    'init:Same as `snapshotctl initialise'\''; see initialise.'
   )
   _arguments -C \
     '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
@@ -44,7 +45,7 @@ _snapshotctl() {
         (restore) _arguments \
             '(-n --dry-run)'{-n,--dry-run}'[Report what would be copied and write nothing.]' \
             '--to[Restore into <dir> instead.]:<dir>:' \
-            '--delete[Delete files not present in the snapshot (dangerous!)]' \
+            '--delete[Also delete what the snapshot does not hold, if the newest snapshot holds it unchanged.]' \
             '--exclude[Leave out files matching <pat>.]:<pat>:' \
             '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
             '*: :_files' ;;
@@ -52,6 +53,10 @@ _snapshotctl() {
             '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
             '*: :_files' ;;
         (check) _arguments \
+            '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
+            '*: :_files' ;;
+        (init) _arguments \
+            '(-n --dry-run)'{-n,--dry-run}'[]' \
             '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
             '*: :_files' ;;
         (*) _files ;;

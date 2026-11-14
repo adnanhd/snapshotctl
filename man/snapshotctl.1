@@ -20,12 +20,26 @@ file into it, see
 and creates its storage directory under
 .BR $RSYNC_BACKUP_ROOT ,
 named after the directory's absolute path with every
+.B %
+written
+.BR %25 ,
+every
+.B /
+.B %2F
+and every newline
+.BR %0A ,
+so that no two directories share a name.
+hlinkctl named it with every
 .B /
 turned into
 .B !
-(and every
+and every
 .B !
-doubled).
+doubled, which two directories can share: when storage under that
+name exists,
+.B initialise
+refuses and says so.
+Storage that exists under the new name is used again.
 .PP
 Every other command looks for the nearest
 .I .myrsyncbackup
@@ -38,6 +52,11 @@ the id being the time the snapshot was taken,
 with
 .I data/latest
 a symbolic link to the newest.
+A hidden directory there,
+.I .partial\-<id>
+or
+.IR .deleting\-<id> ,
+is a snapshot being written or deleted, which no command lists.
 .PP
 Selecting and acting are separate commands:
 .B list
@@ -54,6 +73,11 @@ and the record of the snapshot
 .B create
 made.
 An empty answer prints nothing.
+In a path of a record, a backslash, tab or newline is written
+.BR \e\e ,
+.B \et
+or
+.BR \en .
 Messages, progress and summaries go to standard error.
 Every command that writes,
 .BR initialise ,
@@ -110,6 +134,18 @@ are hard links to it
 .RB ( \-\-link\-dest ).
 .B \-\-force\-full
 copies everything instead.
+The copy is written as
+.I data/.partial\-<id>
+and renamed to
+.I data/<id>
+when rsync has finished, with status 0, or 24, which says that files
+vanished from the source meanwhile; only then is
+.I latest
+moved to it and its record printed.
+On any other rsync status, 23 for a file it could not read among them,
+the copy is removed and
+.B create
+ends with that status, after the parent below.
 .B \-n
 runs
 .B rsync \-\-dry\-run \-\-itemize\-changes
@@ -128,6 +164,8 @@ stays a dry run in the parent, and
 copies the parent in full too.
 The parent's record goes to standard error, so that standard output
 holds the record of this repository's snapshot only.
+The parent's snapshot is taken whatever became of this one; the status
+is this snapshot's, or the parent's when this one was made.
 .SS "list"
 .TP
 \fBsnapshotctl list\fR [\fB\-\-older\fR N] [\fB\-\-newer\fR N] [\fB\-\-first\fR N] [\fB\-\-last\fR N]
@@ -168,9 +206,18 @@ Report what would be deleted and delete nothing.
 The first field of each line read is the id; the rest of the line is
 ignored, and blank lines are skipped.
 Every id must name a snapshot, or nothing is deleted and the status is 1.
-Each snapshot directory is removed, and
+Each snapshot is renamed to
+.IR data/.deleting\-<id> ,
+which takes it out of the listing at once, and then removed, read-only
+directories in it included; its files keep their modes, which other
+snapshots share through the hard links.
+A snapshot that cannot be removed in full stays as
+.I .deleting\-<id>
+for
+.B check
+to report, the other ids are deleted, and the status is 1.
 .I data/latest
-is pointed at the newest snapshot left, or removed with the last one.
+is then pointed at the newest snapshot left, or removed with the last one.
 .SS "restore"
 .TP
 \fBsnapshotctl restore\fR [\fB\-n\fR] [\fB\-\-to\fR <dir>] [\fB\-\-delete\fR] [\fB\-\-exclude\fR <pat>] <id> [<path>...]
@@ -184,7 +231,7 @@ Report what would be copied and write nothing.
 Restore into <dir> instead.
 .TP
 \fB\-\-delete\fR
-Delete files not present in the snapshot (dangerous!)
+Also delete what the snapshot does not hold, if the newest snapshot holds it unchanged.
 .TP
 \fB\-\-exclude\fR <pat>
 Leave out files matching <pat>.
@@ -203,6 +250,18 @@ A
 is relative to the snapshot's root and keeps its place below it
 .RB ( "rsync \-\-relative" );
 a path that leaves the snapshot is refused with status 2.
+The
+.B EXCLUDES
+are left out, so that
+.B \-\-delete
+never removes what no snapshot holds for being excluded.
+.B \-\-delete
+also removes nothing that the newest snapshot,
+.IR data/latest ,
+does not hold unchanged: when the restore would remove such a path, it
+writes nothing, names the paths and ends with status 1; a
+.B create
+first makes them safe.
 .B \-n
 runs
 .B rsync \-\-dry\-run \-\-itemize\-changes
@@ -220,14 +279,15 @@ is a path only the second holds,
 .B removed
 a path only the first holds, and
 .B modified
-a path whose content or type differs.
+a path whose content or type differs, also one that is a file in one
+tree and a directory or a link in the other.
 The live source is compared leaving out the
 .BR EXCLUDES .
 .SS "check"
 .TP
 \fBsnapshotctl check\fR
 .PP
-Print one record per problem found in the snapshots. A problem is an unreadable snapshot, broken symbolic links in one, or a missing or broken latest link.
+Print one record per problem found in the snapshots. A problem is an unreadable snapshot, broken symbolic links in one, a missing or broken latest link, or what an incomplete create or delete left.
 .PP
 A record is the id, then
 .B unreadable
@@ -238,13 +298,29 @@ and their number; or
 then
 .B missing
 or
-.BR broken .
-An unreadable snapshot or a broken
+.BR broken ;
+or
+.I .partial\-<id>
+then
+.BR incomplete ,
+or
+.I .deleting\-<id>
+then
+.BR partly\-deleted ,
+for what a
+.B create
+or
+.B delete
+could not remove.
+An unreadable snapshot, a broken
 .I latest
-ends the command with status 1; symbolic links that were broken in the
-source already and a missing
+or such a leftover ends the command with status 1; symbolic links that
+were broken in the source already and a missing
 .I latest
 do not.
+.SS "init"
+.PP
+Same as \(oqsnapshotctl initialise\(cq; see initialise.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -262,12 +338,21 @@ with no input.
 No command or an unknown command (the usage text goes to standard
 error), no
 .I .myrsyncbackup
-was found, an id names no snapshot,
+was found in the current directory or its parents, an id names no
+snapshot,
+.B initialise
+found storage under the old name,
+.B restore \-\-delete
+would remove what the newest snapshot does not hold,
+.B delete
+could not remove a snapshot in full,
 .B check
 found an error, or another error.
 A failing
-.B rsync
-ends the run with its own status.
+.BR rsync ,
+in
+.B create
+one whose status is not 24, ends the run with its own status.
 .TP
 .B 2
 An option the command does not know or without its value,
@@ -280,7 +365,7 @@ given no id or more than two.
 .TP
 .B 3
 .I .myrsyncbackup
-is missing or does not set a variable the command needs.
+does not set a variable the command needs.
 .SH ENVIRONMENT
 .TP
 .B RSYNC_BACKUP_ROOT
@@ -314,6 +399,7 @@ did, and
 and
 .B restore
 add rsync's own log of the files they copied.
+The log and its directory are readable by the user only.
 A dry run writes no log.
 Logs of earlier versions, one per snapshot in
 .IR $BACKUP_DIR/logs/ ,
