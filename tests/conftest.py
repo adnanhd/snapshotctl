@@ -3,9 +3,11 @@ backup root and source tree under $TMPDIR."""
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from collections.abc import Iterator
@@ -22,6 +24,8 @@ TOOL = ROOT / "snapshotctl"
 CONFIG = ".myrsyncbackup"
 CONFIGS = (".myrsyncbackup", ".borgbackup")
 ID_FORMAT = "%Y-%m-%d_%H:%M:%S"
+# hlinkctl as it was before snapshotctl, and the backuplib it used
+OLD_COMMIT, OLD_LIB_COMMIT = "0903d56", "560f5db"
 
 settings.register_profile("tools", deadline=None, suppress_health_check=[HealthCheck.too_slow])
 settings.load_profile("tools")
@@ -43,13 +47,25 @@ def refuse_inside_repository(path: Path) -> None:
 
 
 def describe(path: Path) -> tuple[str, ...]:
-    """Type, mode and content hash or link target of PATH, no times."""
+    """Type, mode, and content hash and time or link target and time of PATH;
+    a directory's time is left out, since reading a repository can touch it."""
     status = path.lstat()
     if path.is_symlink():
-        return (str(path), "link", os.readlink(path))
+        return (str(path), "link", os.readlink(path), str(status.st_mtime_ns))
     if path.is_dir():
         return (str(path), "dir", oct(status.st_mode))
-    return (str(path), "file", oct(status.st_mode), hashlib.sha256(path.read_bytes()).hexdigest())
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return (str(path), "file", oct(status.st_mode), digest, str(status.st_mtime_ns))
+
+
+def export(repository: Path, commit: str, destination: Path) -> None:
+    """The tree of COMMIT in the git REPOSITORY, written into DESTINATION."""
+    archive = subprocess.run(["git", "archive", "--format=tar", commit], cwd=repository,
+                             capture_output=True, check=False)
+    if archive.returncode != 0:
+        pytest.skip(f"{commit} is not in {repository}: {archive.stderr.decode().strip()}")
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+        tar.extractall(destination, filter="data")
 
 
 class Sandbox:
@@ -84,25 +100,24 @@ class Sandbox:
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None,
                  trace: TracebackType | None) -> None:
-        subprocess.run(["chmod", "-R", "u+w", str(self.root)], check=False)
+        subprocess.run(["chmod", "-R", "u+rwx", str(self.root)], check=False)
         shutil.rmtree(self.root)
 
-    def run(self, *args: str, cwd: Path | None = None, stdin: str = "") -> Result:
-        completed = subprocess.run([str(TOOL), *args], cwd=cwd or self.source, input=stdin,
+    def run(self, *args: str, cwd: Path | None = None, stdin: str = "", tool: Path = TOOL) -> Result:
+        completed = subprocess.run([str(tool), *args], cwd=cwd or self.source, input=stdin,
                                    capture_output=True, text=True, env=self.env, timeout=120)
         return Result(completed.returncode, completed.stdout, completed.stderr)
 
-    def run_ok(self, *args: str, cwd: Path | None = None, stdin: str = "") -> Result:
-        result = self.run(*args, cwd=cwd, stdin=stdin)
+    def run_ok(self, *args: str, cwd: Path | None = None, stdin: str = "", tool: Path = TOOL) -> Result:
+        result = self.run(*args, cwd=cwd, stdin=stdin, tool=tool)
         assert result.returncode == 0, f"{args}: {result.stderr}"
         return result
 
     def state(self) -> list[tuple[str, ...]]:
-        """Every path under home/, backups/ and src/, described without times."""
+        """Every path in the sandbox, described by describe."""
         entries = []
-        for top in (self.home, self.backups, self.source):
-            for directory, subdirectories, files in os.walk(top):
-                entries += [describe(Path(directory) / name) for name in subdirectories + files]
+        for directory, subdirectories, files in os.walk(self.root):
+            entries += [describe(Path(directory) / name) for name in subdirectories + files]
         return sorted(entries)
 
     def populate(self) -> None:
@@ -117,11 +132,15 @@ class Sandbox:
         while datetime.now(timezone.utc).strftime(ID_FORMAT) in taken:
             time.sleep(0.05)
 
+    def config_value(self, name: str, directory: Path | None = None) -> str:
+        """NAME as the configuration of DIRECTORY (src) sets it, read the way the tool reads it."""
+        script = f'source {CONFIG} && printf %s "${name}"'
+        return subprocess.run(["bash", "-c", script], cwd=directory or self.source,
+                               capture_output=True, text=True, check=True).stdout
+
     def data(self, directory: Path | None = None) -> Path:
         """The data/ directory of the repository of DIRECTORY (src)."""
-        text = ((directory or self.source) / CONFIG).read_text()
-        line = next(line for line in text.splitlines() if line.startswith("BACKUP_DIR="))
-        return Path(line.split("=", 1)[1].strip('"')) / "data"
+        return Path(self.config_value("BACKUP_DIR", directory)) / "data"
 
     def fake_snapshot(self, moment: datetime) -> str:
         """A snapshot of src dated MOMENT, made by hand; data/latest points at the newest."""
@@ -133,6 +152,13 @@ class Sandbox:
         (data / "latest").unlink(missing_ok=True)
         (data / "latest").symlink_to(data / newest)
         return snapshot_id
+
+    def old_tool(self) -> Path:
+        """hlinkctl at OLD_COMMIT with its lib at OLD_LIB_COMMIT, exported from git."""
+        old = self.root / "old"
+        export(ROOT, OLD_COMMIT, old)
+        export(ROOT / "lib", OLD_LIB_COMMIT, old / "lib")
+        return old / "hlinkctl"
 
 
 @pytest.fixture

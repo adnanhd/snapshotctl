@@ -2,7 +2,10 @@
 delete without input does nothing, and stdout carries records only."""
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import stat
 import subprocess
 import time
 from datetime import datetime, timedelta, timezone
@@ -12,10 +15,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from conftest import CONFIG, ROOT, Sandbox, options_table
+from conftest import CONFIG, ROOT, TOOL, Sandbox, options_table
 
 RECORD = re.compile(r"(\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\t(\d+)")
-WRITE_VERBS = ["create", "delete", "initialise", "restore"]
+WRITE_VERBS = ["create", "delete", "init", "initialise", "restore"]
 OLD_NAMES = ["snapshot", "prune", "size", "log"]
 OPTIONS = options_table()
 REPOSITORY_PATHS = {"src": ["a.txt", "plain", "inner/b.txt"], "inner": ["b.txt", "sub"]}
@@ -86,7 +89,7 @@ def draw_options(data: st.DataObject, verb: str, box: Sandbox) -> list[str]:
 
 def draw_operands(data: st.DataObject, verb: str, box: Sandbox, cwd: Path) -> tuple[list[str], str]:
     """The arguments after the options and the standard input VERB needs, run from CWD."""
-    if verb == "initialise":
+    if verb in ("init", "initialise"):
         return data.draw(st.sampled_from([[], [str(box.source / "fresh")]])), ""
     if verb == "delete":
         return [], box.run_ok("list", cwd=cwd).stdout
@@ -234,3 +237,224 @@ def test_docs_agree_with_the_code() -> None:
     result = subprocess.run(["python3", str(ROOT / "scripts" / "gen-docs.py"), "--check"],
                             capture_output=True, text=True)
     assert (result.returncode, result.stdout) == (0, "")
+
+
+def newest(box: Sandbox, directory: Path | None = None) -> str:
+    return record_ids(box.run_ok("list", "--last", "1", cwd=directory).stdout)[0]
+
+
+def inode(path: Path) -> int:
+    return path.lstat().st_ino
+
+
+def test_create_hard_links_what_is_unchanged_and_force_full_copies_it(sandbox: Sandbox) -> None:
+    inner = sandbox.source / "inner"
+    sandbox.populate()
+    ids = [(newest(sandbox), newest(sandbox, inner))]
+    for flags in ([], ["--force-full"]):
+        sandbox.wait_for_a_new_second()
+        sandbox.run_ok("create", *flags, cwd=inner)
+        ids.append((newest(sandbox), newest(sandbox, inner)))
+    outer = [inode(sandbox.data() / pair[0] / "a.txt") for pair in ids]
+    nested = [inode(sandbox.data(inner) / pair[1] / "b.txt") for pair in ids]
+    assert outer[0] == outer[1] and nested[0] == nested[1]
+    assert outer[1] != outer[2] and nested[1] != nested[2]
+
+
+def test_create_keeps_no_incomplete_snapshot_and_still_creates_in_the_parent(sandbox: Sandbox) -> None:
+    inner = sandbox.source / "inner"
+    sandbox.populate()
+    with open(sandbox.source / CONFIG, "a") as config:
+        config.write("EXCLUDES=(locked)\n")
+    listed, parent_listed, latest = (sandbox.run_ok("list", cwd=inner).stdout, sandbox.run_ok("list").stdout,
+                                     os.readlink(sandbox.data(inner) / "latest"))
+    (inner / "locked").write_text("unreadable\n")
+    (inner / "locked").chmod(0)
+    sandbox.wait_for_a_new_second()
+    result = sandbox.run("create", cwd=inner)
+    assert (result.returncode, result.stdout) == (23, "")
+    assert sandbox.run_ok("list", cwd=inner).stdout == listed
+    assert os.readlink(sandbox.data(inner) / "latest") == latest
+    assert not [path for path in sandbox.data(inner).iterdir() if path.name.startswith(".")]
+    assert len(record_ids(sandbox.run_ok("list").stdout)) == len(record_ids(parent_listed)) + 1
+
+
+def test_delete_removes_read_only_snapshots_and_goes_on_past_a_failure(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    (sandbox.source / "ro").mkdir()
+    (sandbox.source / "ro/f").write_text("read only\n")
+    (sandbox.source / "ro/f").chmod(0o444)
+    (sandbox.source / "ro").chmod(0o555)
+    ids = []
+    for _ in range(3):
+        sandbox.wait_for_a_new_second()
+        ids.append(record_ids(sandbox.run_ok("create").stdout)[0])
+    data = sandbox.data()
+    (data / f".deleting-{ids[1]}" / "blocks-the-rename").mkdir(parents=True)
+    result = sandbox.run("delete", stdin=sandbox.run_ok("list").stdout)
+    assert result.returncode == 1 and ids[1] in result.stderr
+    assert record_ids(sandbox.run_ok("list").stdout) == [ids[1]]
+    assert os.readlink(data / "latest") == str(data / ids[1])
+    assert stat.S_IMODE((data / ids[1] / "ro/f").stat().st_mode) == 0o444
+    checked = sandbox.run("check")
+    assert (checked.returncode, checked.stdout) == (1, f".deleting-{ids[1]}\tpartly-deleted\n")
+
+
+def test_delete_takes_no_ids_as_arguments(sandbox: Sandbox) -> None:
+    sandbox.populate()
+    snapshot_id = record_ids(sandbox.run_ok("list").stdout)[0]
+    before = sandbox.state()
+    for stdin in ("", snapshot_id + "\n"):
+        result = sandbox.run("delete", snapshot_id, stdin=stdin)
+        assert (result.returncode, result.stdout) == (2, "")
+    assert sandbox.state() == before
+
+
+def test_restore_delete_removes_only_what_the_newest_snapshot_holds(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    for name in (".cache/big", "tmp/work"):
+        (sandbox.source / name).parent.mkdir()
+        (sandbox.source / name).write_text("excluded, never backed up\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (sandbox.source / "new.txt").write_text("in no snapshot\n")
+    before = sandbox.state()
+    for flags in (["-n"], []):
+        result = sandbox.run("restore", *flags, "--delete", first)
+        assert (result.returncode, result.stdout) == (1, "") and "new.txt" in result.stderr
+        assert sandbox.state() == before
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    sandbox.run_ok("restore", "--delete", first)
+    assert not (sandbox.source / "new.txt").exists()
+    assert (sandbox.source / ".cache/big").exists() and (sandbox.source / "tmp/work").exists()
+
+
+def checked(box: Sandbox) -> tuple[int, str]:
+    result = box.run("check")
+    return result.returncode, result.stdout
+
+
+def test_check_reports_each_problem(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    sandbox.wait_for_a_new_second()
+    second = record_ids(sandbox.run_ok("create").stdout)[0]
+    data = sandbox.data()
+    assert checked(sandbox) == (0, "")
+    (data / first / "dangling").symlink_to("nowhere")
+    broken = f"{first}\tbroken-symlinks\t1\n"
+    assert checked(sandbox) == (0, broken)
+    (data / "latest").unlink()
+    assert checked(sandbox) == (0, broken + "latest\tmissing\n")
+    (data / "latest").symlink_to(data / "gone")
+    assert checked(sandbox) == (1, broken + "latest\tbroken\n")
+    (data / f".partial-{second}").mkdir()
+    assert checked(sandbox) == (1, broken + f".partial-{second}\tincomplete\nlatest\tbroken\n")
+    (data / second).chmod(0)
+    assert checked(sandbox) == (1, broken + f"{second}\tunreadable\n.partial-{second}\tincomplete\nlatest\tbroken\n")
+
+
+def test_repositories_made_by_hlinkctl_keep_working(sandbox: Sandbox) -> None:
+    old = sandbox.old_tool()
+    sandbox.run_ok("init", tool=old)
+    sandbox.run_ok("snapshot", tool=old)
+    assert (Path(sandbox.config_value("BACKUP_DIR")) / "logs").is_dir()
+    first = record_ids(sandbox.run_ok("list").stdout)[0]
+    assert sandbox.run_ok("check").stdout == ""
+    sandbox.wait_for_a_new_second()
+    second = record_ids(sandbox.run_ok("create").stdout)[0]
+    assert inode(sandbox.data() / first / "a.txt") == inode(sandbox.data() / second / "a.txt")
+    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), first, "a.txt")
+    assert (sandbox.root / "out/a.txt").read_text() == "outer\n"
+    assert sandbox.run_ok("diff", first, second).stdout == ""
+    sandbox.run_ok("delete", stdin=sandbox.run_ok("list").stdout)
+    assert sandbox.run_ok("list").stdout == ""
+
+
+def test_initialise_refuses_storage_under_the_old_name(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init", tool=sandbox.old_tool())
+    storage = sandbox.config_value("BACKUP_DIR")
+    (sandbox.source / CONFIG).unlink()
+    before = sandbox.state()
+    for flags in (["-n"], []):
+        result = sandbox.run("initialise", *flags)
+        assert result.returncode == 1 and storage in result.stderr
+        assert sandbox.state() == before
+
+
+def storage_names(function: str, paths: list[str]) -> list[str]:
+    """What FUNCTION of lib/common.sh makes of every one of PATHS."""
+    script = f'source "$0" && for path in "$@"; do {function} "$path"; done'
+    output = subprocess.run(["bash", "-c", script, str(ROOT / "lib" / "common.sh"), *paths],
+                            capture_output=True, text=True, check=True).stdout
+    return output.split("\n")[:-1]
+
+
+@settings(max_examples=100)
+@given(paths=st.lists(st.text(alphabet="/!%_aF2\n", min_size=1, max_size=8).map(lambda text: "/" + text),
+                      min_size=2, max_size=6, unique=True))
+def test_storage_names_are_one_to_one_and_never_old_names(paths: list[str]) -> None:
+    names = storage_names("safe_name", paths)
+    assert len(set(names)) == len(paths)
+    assert not [name for name in names if "/" in name or "\n" in name]
+    plain = [path for path in paths if "\n" not in path]
+    assert not set(storage_names("safe_name", plain)) & set(storage_names("old_safe_name", plain))
+
+
+@pytest.mark.parametrize("name", ["cost$USER", "`touch PWNED`", "$RECYCLE.BIN", "it's \"quoted\""])
+def test_a_path_with_shell_characters_stays_one_path(sandbox: Sandbox, name: str) -> None:
+    directory = sandbox.root / "w" / name
+    directory.mkdir(parents=True)
+    (directory / "f.txt").write_text("kept\n")
+    sandbox.run_ok("initialise", cwd=directory)
+    storage = Path(sandbox.config_value("BACKUP_DIR", directory))
+    assert storage.parent == sandbox.backups and storage.is_dir()
+    snapshot_id = record_ids(sandbox.run_ok("create", cwd=directory).stdout)[0]
+    assert (storage / "data" / snapshot_id / "f.txt").exists()
+    assert not list(sandbox.root.rglob("PWNED"))
+
+
+def test_logs_are_private(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    sandbox.run_ok("create")
+    directory = sandbox.home / ".local/state/snapshotctl"
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert [stat.S_IMODE(log.stat().st_mode) for log in directory.iterdir()] == [0o600]
+
+
+def test_diff_escapes_tab_newline_and_backslash_in_a_path(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    for name in ("tab\tname", "new\nline", "back\\slash", "türkçe ş"):
+        (sandbox.source / name).write_text("new\n")
+    expected = {("tab\\tname", "added"), ("new\\nline", "added"), ("back\\\\slash", "added"),
+                ("türkçe ş", "added")}
+    assert changes(sandbox.run_ok("diff", first).stdout) == expected
+
+
+def test_diff_reports_a_change_of_type_as_modified(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    source = sandbox.source
+    (source / "typ").write_text("a file\n")
+    (source / "dtyp").mkdir()
+    (source / "dtyp/q").write_text("in a directory\n")
+    (source / "lnk").symlink_to("a.txt")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (source / "typ").unlink()
+    (source / "typ").mkdir()
+    shutil.rmtree(source / "dtyp")
+    (source / "dtyp").write_text("a file now\n")
+    (source / "lnk").unlink()
+    (source / "lnk").write_text("a file now\n")
+    expected = {("typ", "modified"), ("dtyp", "modified"), ("dtyp/q", "removed"), ("lnk", "modified")}
+    assert changes(sandbox.run_ok("diff", first).stdout) == expected
+    sandbox.wait_for_a_new_second()
+    second = record_ids(sandbox.run_ok("create").stdout)[0]
+    assert changes(sandbox.run_ok("diff", first, second).stdout) == expected
+
+
+def test_completions_know_the_init_alias() -> None:
+    script = (f"source {ROOT}/completions/bash/{TOOL.name}.bash; COMP_WORDS=({TOOL.name} init -); "
+              f'COMP_CWORD=2; _{TOOL.name}; printf "%s\\n" "${{COMPREPLY[@]}}"')
+    offered = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.split()
+    assert {"-n", "--dry-run"} <= set(offered)
