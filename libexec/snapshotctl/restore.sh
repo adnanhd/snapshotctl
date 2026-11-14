@@ -56,8 +56,9 @@ run() {
 }
 
 # protect_excluded: keep rsync --delete off the paths left out of the
-# snapshot, as create recorded them, and off those EXCLUDES leaves out now;
-# a protect rule, unlike an exclude, still restores what the snapshot holds
+# snapshot, as create recorded them, and off those EXCLUDES leaves out now,
+# with what is in them; a protect rule, unlike an exclude, still restores
+# what the snapshot holds
 protect_excluded() {
     local pattern record="$BACKUP_DIR/excludes/$id"
     local -a patterns=()
@@ -66,22 +67,38 @@ protect_excluded() {
     fi
     build_exclude_params rsync
     for pattern in "${patterns[@]}" "${EXCLUDE_PATTERNS[@]}"; do
-        options+=(--filter="P $pattern")
+        options+=(--filter="P $pattern" --filter="P ${pattern%/}/**")
     done
 }
 
-# refuse_unbacked_deletions: die when rsync --delete would remove from the
-# target a path that the newest snapshot does not hold unchanged, which no
-# snapshot could then bring back; the records are compared byte by byte
+# refuse_unbacked_deletions: die when rsync --delete, with the rules restore
+# uses, would remove from the target a path that the newest snapshot does
+# not hold as it is, which no snapshot could then bring back
 refuse_unbacked_deletions() {
-    local deleted unbacked
+    local deleted path raw
+    local -a unbacked=()
     [ -d "$target" ] || return 0
     deleted=$(rsync_records --archive --delete "${options[@]}" "${sources[@]}" "$target/" |
         LC_ALL=C awk -F '\t' '$2 == "removed" { print $1 }')
-    [ -n "$deleted" ] || return 0
-    unbacked=$(compare_trees "$BACKUP_DIR/data/latest" "$target" "${EXCLUDE_PARAMS[@]}" |
-        LC_ALL=C awk -F '\t' 'NR == FNR { deleted[$0]; next } $2 != "removed" && ($1 in deleted) { print $1 }' \
-            <(printf '%s\n' "$deleted") -)
-    [ -z "$unbacked" ] ||
-        die "restore --delete would remove what the newest snapshot does not hold; create a snapshot first:"$'\n'"$unbacked"
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        printf -v raw '%b' "$path"
+        held_unchanged "$target/$raw" "$BACKUP_DIR/data/latest/$raw" || unbacked+=("$path")
+    done <<<"$deleted"
+    [ ${#unbacked[@]} -eq 0 ] ||
+        die "restore --delete would remove what the newest snapshot does not hold; create a snapshot first:"$'\n'"$(printf '%s\n' "${unbacked[@]}")"
+}
+
+# held_unchanged LIVE KEPT: whether KEPT is what LIVE is: both directories,
+# both links to one target, files of the same content, or else both there
+held_unchanged() {
+    if [ -L "$1" ]; then
+        [ -L "$2" ] && [ "$(readlink -- "$1")" = "$(readlink -- "$2")" ]
+    elif [ -d "$1" ]; then
+        [ -d "$2" ] && [ ! -L "$2" ]
+    elif [ -f "$1" ]; then
+        [ -f "$2" ] && [ ! -L "$2" ] && cmp -s -- "$1" "$2"
+    else
+        [ -e "$2" ] || [ -L "$2" ]
+    fi
 }
