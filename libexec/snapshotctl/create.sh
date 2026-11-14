@@ -21,36 +21,52 @@ run() {
         link_dest=(--link-dest="$data/latest")
     fi
     build_exclude_params rsync
-    if [ "$DRY_RUN" = true ]; then
+    if [ ! -d "$SOURCE_DIR" ]; then
+        say "there is no directory $SOURCE_DIR in $REPO_ROOT to copy"
+        status=1
+    elif [ "$DRY_RUN" = true ]; then
         say "would create snapshot $id of $REPO_ROOT"
         rsync --dry-run --archive --itemize-changes "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$data/$id" >&2 || status=$?
+        case "$status" in 23|24) status=0 ;; esac
     else
-        # The copy is hidden until rsync has finished with it. Status 23
-        # (files it could not read) and 24 (files that vanished) are
-        # warnings: the snapshot is kept, and rsync names those files on
-        # stderr and in the log.
+        # The copy is hidden until rsync has finished with it. Without
+        # --partial rsync leaves out a file it failed to read, instead of a
+        # copy with its unread part zero-filled.
         open_log
         mkdir -p "$data"
-        rsync --archive --partial --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
+        rsync --archive --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$partial" || status=$?
-        if [ "$status" -eq 0 ] || [ "$status" -eq 23 ] || [ "$status" -eq 24 ]; then
-            record_excludes "$id"
-            mv -T -- "$partial" "$data/$id"
-            ln -sfn "$data/$id" "$data/latest"
-            [ "$status" -eq 0 ] ||
-                say "snapshot $id of $REPO_ROOT lacks the files rsync named above (rsync status $status)"
-            say "created snapshot $id of $REPO_ROOT"
-            printf '%s\t%s\n' "$id" "${id/_/T}" | with_sizes
+        if [ -d "$partial" ] && { [ "$status" -eq 0 ] || [ "$status" -eq 23 ] || [ "$status" -eq 24 ]; }; then
+            keep_snapshot "$id" "$status"
+            status=0
         else
-            remove_tree "$partial" || say "could not remove all of $partial"
+            [ "$status" -ne 0 ] || status=1
+            [ ! -e "$partial" ] || remove_tree "$partial" || say "could not remove all of $partial"
+            say "snapshot $id of $REPO_ROOT failed (rsync status $status), so none is kept"
         fi
     fi
-    case "$status" in 23|24) status=0 ;; esac
-    [ "$status" -eq 0 ] || say "snapshot $id of $REPO_ROOT failed (rsync status $status), so none is kept"
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"
     return "$parent"
+}
+
+# keep_snapshot ID STATUS: make the copy rsync finished with STATUS, 0, 23
+# (files it could not read) or 24 (files that vanished), snapshot ID and the
+# latest; rsync named the files it left out on stderr and in the log
+keep_snapshot() {
+    local data="$BACKUP_DIR/data"
+    if [ "$2" -ne 0 ]; then
+        # rsync keeps a directory it could not read, empty, with its mode:
+        # readable, the snapshot can be listed, restored and deleted
+        find "$data/.partial-$1" -type d ! -perm -u=rx -exec chmod u+rx {} \; 2>/dev/null || true
+        say "snapshot $1 of $REPO_ROOT lacks the files rsync named above (rsync status $2)"
+    fi
+    mv -T -- "$data/.partial-$1" "$data/$1"
+    ln -sfn "$data/$1" "$data/latest"
+    record_excludes "$1"
+    say "created snapshot $1 of $REPO_ROOT"
+    printf '%s\t%s\n' "$1" "${1/_/T}" | with_sizes
 }
 
 # record_excludes ID: keep the patterns left out of snapshot ID in
