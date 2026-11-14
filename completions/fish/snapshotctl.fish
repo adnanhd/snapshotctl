@@ -30,5 +30,8 @@ complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -l exclude -r -
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -s h -l help -d 'Show this help message and exit.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from diff' -s h -l help -d 'Show this help message and exit.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from check' -s h -l help -d 'Show this help message and exit.'
-complete -c snapshotctl -n '__fish_seen_subcommand_from init' -s n -l dry-run
+complete -c snapshotctl -n '__fish_seen_subcommand_from init' -s n -l dry-run -d 'Report what would be written and write nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from init' -s h -l help -d 'Show this help message and exit.'
+complete -c snapshotctl -n '__fish_seen_subcommand_from initialise' -F
+complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -F
+complete -c snapshotctl -n '__fish_seen_subcommand_from init' -F

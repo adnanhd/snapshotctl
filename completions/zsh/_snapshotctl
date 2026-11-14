@@ -56,7 +56,7 @@ _snapshotctl() {
             '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
             '*: :_files' ;;
         (init) _arguments \
-            '(-n --dry-run)'{-n,--dry-run}'[]' \
+            '(-n --dry-run)'{-n,--dry-run}'[Report what would be written and write nothing.]' \
             '(-h --help)'{-h,--help}'[Show this help message and exit.]' \
             '*: :_files' ;;
         (*) _files ;;
