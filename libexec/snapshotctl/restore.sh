@@ -83,22 +83,34 @@ refuse_unbacked_deletions() {
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         printf -v raw '%b' "$path"
-        held_unchanged "$target/$raw" "$BACKUP_DIR/data/latest/$raw" || unbacked+=("$path")
+        held_unchanged "$target" "$BACKUP_DIR/data/latest" "$raw" || unbacked+=("$path")
     done <<<"$deleted"
     [ ${#unbacked[@]} -eq 0 ] ||
         die "restore --delete would remove what the newest snapshot does not hold; create a snapshot first:"$'\n'"$(printf '%s\n' "${unbacked[@]}")"
 }
 
-# held_unchanged LIVE KEPT: whether KEPT is what LIVE is: both directories,
-# both links to one target, files of the same content, or else both there
+# held_unchanged LIVE KEPT PATH: whether KEPT/PATH is what LIVE/PATH is,
+# no symbolic link followed: no directory on the way to PATH is a link on
+# either side, both are of one type, and links have one target and files
+# one content
 held_unchanged() {
-    if [ -L "$1" ]; then
-        [ -L "$2" ] && [ "$(readlink -- "$1")" = "$(readlink -- "$2")" ]
-    elif [ -d "$1" ]; then
-        [ -d "$2" ] && [ ! -L "$2" ]
-    elif [ -f "$1" ]; then
-        [ -f "$2" ] && [ ! -L "$2" ] && cmp -s -- "$1" "$2"
-    else
-        [ -e "$2" ] || [ -L "$2" ]
-    fi
+    local type
+    no_link_above "$1" "$3" && no_link_above "$2" "$3" || return 1
+    type=$(stat -c %F -- "$1/$3") || return 1
+    [ "$(stat -c %F -- "$2/$3" 2>/dev/null)" = "$type" ] || return 1
+    case "$type" in
+        "symbolic link") [ "$(readlink -- "$1/$3"; echo .)" = "$(readlink -- "$2/$3"; echo .)" ] ;;
+        "regular file"|"regular empty file") cmp -s -- "$1/$3" "$2/$3" ;;
+    esac
+}
+
+# no_link_above BASE PATH: whether no directory between BASE and PATH is a symbolic link
+no_link_above() {
+    local prefix="" rest="$2"
+    while [[ "$rest" == */* ]]; do
+        prefix+="${rest%%/*}"
+        [ ! -L "$1/$prefix" ] || return 1
+        prefix+=/
+        rest="${rest#*/}"
+    done
 }
