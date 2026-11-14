@@ -9,10 +9,9 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from types import TracebackType
 
@@ -23,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "snapshotctl"
 CONFIG = ".myrsyncbackup"
 CONFIGS = (".myrsyncbackup", ".borgbackup")
-ID_FORMAT = "%Y-%m-%d_%H:%M:%S"
+# how versions before numbers named a snapshot
+OLD_NAME_FORMAT = "%Y-%m-%d_%H:%M:%S"
 # hlinkctl as it was before snapshotctl, and the backuplib it used
 OLD_COMMIT, OLD_LIB_COMMIT = "0903d56", "560f5db"
 
@@ -103,12 +103,14 @@ class Sandbox:
         subprocess.run(["chmod", "-R", "u+rwx", str(self.root)], check=False)
         shutil.rmtree(self.root)
 
-    def run(self, *args: str, cwd: Path | None = None, stdin: str = "", tool: Path = TOOL) -> Result:
+    def run(self, *args: str, cwd: Path | None = None, stdin: str | None = None, tool: Path = TOOL) -> Result:
+        """TOOL with ARGS in CWD (src); STDIN piped in, or else /dev/null as input."""
         completed = subprocess.run([str(tool), *args], cwd=cwd or self.source, input=stdin,
+                                   stdin=subprocess.DEVNULL if stdin is None else None,
                                    capture_output=True, text=True, errors="surrogateescape", env=self.env, timeout=120)
         return Result(completed.returncode, completed.stdout, completed.stderr)
 
-    def run_ok(self, *args: str, cwd: Path | None = None, stdin: str = "", tool: Path = TOOL) -> Result:
+    def run_ok(self, *args: str, cwd: Path | None = None, stdin: str | None = None, tool: Path = TOOL) -> Result:
         result = self.run(*args, cwd=cwd, stdin=stdin, tool=tool)
         assert result.returncode == 0, f"{args}: {result.stderr}"
         return result
@@ -126,12 +128,6 @@ class Sandbox:
         self.run_ok("initialise", cwd=self.source / "inner")
         self.run_ok("create", cwd=self.source / "inner")
 
-    def wait_for_a_new_second(self) -> None:
-        """Ids have one-second resolution: wait until a create would not hit one the sandbox has."""
-        taken = {path.name for path in self.backups.glob("*/data/*")}
-        while datetime.now(timezone.utc).strftime(ID_FORMAT) in taken:
-            time.sleep(0.05)
-
     def config_value(self, name: str, directory: Path | None = None) -> str:
         """NAME as the configuration of DIRECTORY (src) sets it, read the way the tool reads it."""
         script = f'source {CONFIG} && printf %s "${name}"'
@@ -142,16 +138,23 @@ class Sandbox:
         """The data/ directory of the repository of DIRECTORY (src)."""
         return Path(self.config_value("BACKUP_DIR", directory)) / "data"
 
+    def snapshot(self, number: str, directory: Path | None = None) -> Path:
+        """The directory of snapshot NUMBER of the repository of DIRECTORY (src)."""
+        found = list(self.data(directory).glob(f"{number}_*"))
+        assert len(found) == 1, f"snapshot {number}: {found}"
+        return found[0]
+
     def fake_snapshot(self, moment: datetime) -> str:
-        """A snapshot of src dated MOMENT, made by hand; data/latest points at the newest."""
-        snapshot_id = moment.strftime(ID_FORMAT)
+        """A snapshot of src dated MOMENT, made by hand and named the way versions
+        before numbers named it; data/latest points at the newest."""
+        name = moment.strftime(OLD_NAME_FORMAT)
         data = self.data()
-        (data / snapshot_id).mkdir(parents=True)
-        (data / snapshot_id / "a.txt").write_text(snapshot_id)
+        (data / name).mkdir(parents=True)
+        (data / name / "a.txt").write_text(name)
         newest = max(path.name for path in data.iterdir() if not path.is_symlink())
         (data / "latest").unlink(missing_ok=True)
         (data / "latest").symlink_to(data / newest)
-        return snapshot_id
+        return name
 
     def old_tool(self) -> Path:
         """hlinkctl at OLD_COMMIT with its lib at OLD_LIB_COMMIT, exported from git."""

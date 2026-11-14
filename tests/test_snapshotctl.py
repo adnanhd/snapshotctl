@@ -1,13 +1,16 @@
 """snapshotctl: delete reads back what list prints, -n writes nothing,
-delete without input does nothing, and stdout carries records only."""
+delete without input does nothing, stdout carries records only, snapshots
+are numbered once and for good, and the help and completions say what the
+code does."""
 from __future__ import annotations
 
 import os
+import pty
 import re
+import shlex
 import shutil
 import stat
 import subprocess
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,7 +20,8 @@ from hypothesis import strategies as st
 
 from conftest import CONFIG, ROOT, TOOL, Sandbox, options_table
 
-RECORD = re.compile(r"(\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\t(\d+)")
+# a record of list: number, date, size
+RECORD = re.compile(r"([1-9]\d*)\t(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\t(\d+)")
 WRITE_VERBS = ["create", "delete", "init", "initialise", "restore"]
 OLD_NAMES = ["snapshot", "prune", "size", "log"]
 OPTIONS = options_table()
@@ -63,17 +67,21 @@ def test_delete_reads_back_what_list_prints(ages: list[tuple[int, int]], filters
     with Sandbox() as box:
         box.run_ok("initialise")
         now = datetime.now(timezone.utc)
-        ids = [box.fake_snapshot(now - timedelta(days=days, seconds=seconds)) for days, seconds in ages]
+        for days, seconds in ages:
+            box.fake_snapshot(now - timedelta(days=days, seconds=seconds))
+        # snapshots named the old way show the numbers they get, in time order
+        oldest_first = sorted(range(len(ages)), key=lambda i: ages[i], reverse=True)
+        numbers = {i: str(rank + 1) for rank, i in enumerate(oldest_first)}
         listed = box.run_ok("list", *[str(word) for option in filters.items() for word in option])
         assert listed.stderr == ""
         selected = record_ids(listed.stdout)
-        assert selected == [ids[i] for i in expected_selection(ages, filters)]
+        assert selected == [numbers[i] for i in expected_selection(ages, filters)]
         before = box.state()
         dry_run = box.run_ok("delete", "-n", stdin=listed.stdout)
         assert (dry_run.stdout, box.state()) == ("", before)
         assert re.findall(r"would delete snapshot (\S+)", dry_run.stderr) == selected
         assert box.run_ok("delete", stdin=listed.stdout).stdout == ""
-        assert record_ids(box.run_ok("list").stdout) == sorted(set(ids) - set(selected))
+        assert record_ids(box.run_ok("list").stdout) == [numbers[i] for i in oldest_first if numbers[i] not in selected]
         assert box.run_ok("check").stdout == ""
 
 
@@ -87,17 +95,18 @@ def draw_options(data: st.DataObject, verb: str, box: Sandbox) -> list[str]:
     return [word for group in groups for word in group]
 
 
-def draw_operands(data: st.DataObject, verb: str, box: Sandbox, cwd: Path) -> tuple[list[str], str]:
+def draw_operands(data: st.DataObject, verb: str, box: Sandbox, cwd: Path) -> tuple[list[str], str | None]:
     """The arguments after the options and the standard input VERB needs, run from CWD."""
     if verb in ("init", "initialise"):
         return data.draw(st.sampled_from([[], [str(box.source / "fresh")]])), ""
     if verb == "delete":
-        return [], box.run_ok("list", cwd=cwd).stdout
+        listed = box.run_ok("list", cwd=cwd).stdout
+        return (record_ids(listed), None) if data.draw(st.booleans()) else ([], listed)
     if verb == "restore":
         snapshot_id = record_ids(box.run_ok("list", "--last", "1", cwd=cwd).stdout)[0]
         paths = REPOSITORY_PATHS["inner" if cwd.name == "inner" else "src"]
-        return [snapshot_id, *data.draw(st.lists(st.sampled_from(paths), unique=True))], ""
-    return [], ""
+        return [snapshot_id, *data.draw(st.lists(st.sampled_from(paths), unique=True))], None
+    return [], None
 
 
 @settings(max_examples=60)
@@ -110,8 +119,6 @@ def test_dry_run_writes_nothing(data: st.DataObject) -> None:
         cwd = data.draw(st.sampled_from([box.source, box.source / "plain", box.source / "inner"]))
         options = draw_options(data, verb, box)
         operands, stdin = draw_operands(data, verb, box, cwd)
-        if verb == "create":
-            box.wait_for_a_new_second()
         before = box.state()
         result = box.run(verb, *options, *operands, cwd=cwd, stdin=stdin)
         assert (result.returncode, result.stdout) == (0, ""), result.stderr
@@ -139,6 +146,8 @@ def test_stdout_carries_records_only(sandbox: Sandbox) -> None:
     listed = sandbox.run_ok("list")
     assert (listed.stdout, listed.stderr) == (created.stdout, "")
     snapshot_id = record_ids(created.stdout)[0]
+    status = sandbox.run_ok("status")
+    assert (status.stdout.count("\n"), status.stderr) == (1, "")
     for args in (["check"], ["diff", snapshot_id], ["restore", snapshot_id],
                  ["restore", "--to", str(sandbox.root / "out"), snapshot_id, "a.txt"],
                  ["initialise", str(sandbox.source / "fresh")]):
@@ -186,10 +195,10 @@ def test_delete_refuses_an_unknown_id(sandbox: Sandbox, bad: str) -> None:
     assert sandbox.state() == before
 
 
-def test_init_is_initialise(sandbox: Sandbox) -> None:
-    sandbox.run_ok("init", "-n")
+def test_initialise_is_init(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise", "-n")
     assert not (sandbox.source / CONFIG).exists()
-    sandbox.run_ok("init")
+    sandbox.run_ok("initialise")
     assert (sandbox.source / CONFIG).read_text().count("BACKUP_DIR=") == 1
 
 
@@ -218,7 +227,6 @@ def test_diff_prints_one_record_per_changed_path(sandbox: Sandbox) -> None:
     (sandbox.source / ".cache/x").write_text("excluded\n")
     expected = {("a.txt", "modified"), ("new.txt", "added"), ("plain/p.txt", "removed")}
     assert changes(sandbox.run_ok("diff", first).stdout) == expected
-    time.sleep(1)
     second = record_ids(sandbox.run_ok("create").stdout)[0]
     assert changes(sandbox.run_ok("diff", first, second).stdout) == expected
     assert sandbox.run_ok("diff", second).stdout == ""
@@ -230,7 +238,7 @@ def test_writes_are_logged_under_the_state_directory(sandbox: Sandbox) -> None:
     logs = list((sandbox.home / ".local/state/snapshotctl").iterdir())
     assert len(logs) == 1
     assert "initialised" in logs[0].read_text()
-    assert f"created snapshot {snapshot_id}" in logs[0].read_text()
+    assert f"created snapshot {snapshot_id} of" in logs[0].read_text()
 
 
 def test_docs_agree_with_the_code() -> None:
@@ -252,11 +260,10 @@ def test_create_hard_links_what_is_unchanged_and_force_full_copies_it(sandbox: S
     sandbox.populate()
     ids = [(newest(sandbox), newest(sandbox, inner))]
     for flags in ([], ["--force-full"]):
-        sandbox.wait_for_a_new_second()
         sandbox.run_ok("create", *flags, cwd=inner)
         ids.append((newest(sandbox), newest(sandbox, inner)))
-    outer = [inode(sandbox.data() / pair[0] / "a.txt") for pair in ids]
-    nested = [inode(sandbox.data(inner) / pair[1] / "b.txt") for pair in ids]
+    outer = [inode(sandbox.snapshot(pair[0]) / "a.txt") for pair in ids]
+    nested = [inode(sandbox.snapshot(pair[1], inner) / "b.txt") for pair in ids]
     assert outer[0] == outer[1] and nested[0] == nested[1]
     assert outer[1] != outer[2] and nested[1] != nested[2]
 
@@ -267,13 +274,12 @@ def test_create_keeps_a_snapshot_with_files_rsync_could_not_read(sandbox: Sandbo
     parent_listed = sandbox.run_ok("list").stdout
     (inner / "locked").write_text("unreadable\n")
     (inner / "locked").chmod(0)
-    sandbox.wait_for_a_new_second()
     result = sandbox.run("create", cwd=inner)
     assert result.returncode == 0 and "locked" in result.stderr
     snapshot_id = record_ids(result.stdout)[0]
     assert newest(sandbox, inner) == snapshot_id
-    assert os.readlink(sandbox.data(inner) / "latest") == str(sandbox.data(inner) / snapshot_id)
-    assert (sandbox.data(inner) / snapshot_id / "b.txt").exists()
+    assert os.readlink(sandbox.data(inner) / "latest") == str(sandbox.snapshot(snapshot_id, inner))
+    assert (sandbox.snapshot(snapshot_id, inner) / "b.txt").exists()
     logs = (sandbox.home / ".local/state/snapshotctl").iterdir()
     assert any("locked" in log.read_text(errors="replace") for log in logs)
     assert len(record_ids(sandbox.run_ok("list").stdout)) == len(record_ids(parent_listed)) + 1
@@ -293,22 +299,101 @@ def test_create_discards_its_copy_on_an_rsync_error(sandbox: Sandbox) -> None:
     sandbox.run_ok("create")
     listed, latest = sandbox.run_ok("list").stdout, os.readlink(sandbox.data() / "latest")
     shim(sandbox, "rsync", f'{shutil.which("rsync")} "$@"\nexit 12\n')
-    sandbox.wait_for_a_new_second()
     result = sandbox.run("create")
     assert (result.returncode, result.stdout) == (12, "")
     assert sandbox.run_ok("list").stdout == listed and os.readlink(sandbox.data() / "latest") == latest
     assert not [path for path in sandbox.data().iterdir() if path.name.startswith(".")]
 
 
+def fixed_date(box: Sandbox) -> None:
+    """date gives 2030-01-01_000000 for the time in a snapshot's name, the real date otherwise."""
+    shim(box, "date", f'case "$1" in +%Y-%m-%d_%H%M%S) echo 2030-01-01_000000 ;; '
+                      f'*) exec {shutil.which("date")} "$@" ;; esac\n')
+
+
 def test_create_leaves_a_copy_of_an_earlier_run_alone(sandbox: Sandbox) -> None:
-    sandbox.run_ok("initialise")
-    shim(sandbox, "date", f'case "$1" in +%Y-%m-%d_%H:%M:%S) echo 2030-01-01_00:00:00 ;; '
-                          f'*) exec {shutil.which("date")} "$@" ;; esac\n')
-    partial = sandbox.data() / ".partial-2030-01-01_00:00:00"
+    sandbox.run_ok("init")
+    fixed_date(sandbox)
+    partial = sandbox.data() / ".partial-1_2030-01-01_000000"
     (partial / "kept").mkdir(parents=True)
-    result = sandbox.run("create")
-    assert (result.returncode, result.stdout) == (1, "")
-    assert (partial / "kept").is_dir() and sandbox.run_ok("list").stdout == ""
+    assert record_ids(sandbox.run_ok("create").stdout) == ["2"]
+    assert (partial / "kept").is_dir() and sandbox.snapshot("2").name == "2_2030-01-01_000000"
+
+
+def test_creates_in_the_same_second_get_the_next_numbers(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    fixed_date(sandbox)
+    created = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(3)]
+    assert created == ["1", "2", "3"]
+    assert record_ids(sandbox.run_ok("list").stdout) == created
+    assert sorted(path.name for path in sandbox.data().iterdir()) == [
+        "1_2030-01-01_000000", "2_2030-01-01_000000", "3_2030-01-01_000000", "latest"]
+
+
+def test_creates_at_once_never_share_a_number(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    runs = [subprocess.Popen([str(TOOL), "create"], cwd=sandbox.source, env=sandbox.env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for _ in range(4)]
+    created = sorted(record_ids(run.communicate(timeout=120)[0])[0] for run in runs)
+    assert created == ["1", "2", "3", "4"] and all(run.returncode == 0 for run in runs)
+
+
+def test_numbers_are_never_given_again_after_a_delete(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    created = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(3)]
+    sandbox.run_ok("delete", "3")
+    assert record_ids(sandbox.run_ok("create").stdout) == ["4"]
+    sandbox.run_ok("delete", stdin=sandbox.run_ok("list").stdout)
+    assert sandbox.run_ok("list").stdout == "" and not (sandbox.data() / "latest").exists()
+    assert record_ids(sandbox.run_ok("create").stdout) == ["5"] and created == ["1", "2", "3"]
+
+
+def test_a_number_and_a_full_name_name_one_snapshot(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    name = sandbox.snapshot(first).name
+    (sandbox.source / "a.txt").write_text("changed\n")
+    assert sandbox.run_ok("diff", first, name).stdout == ""
+    assert changes(sandbox.run_ok("diff", name).stdout) == {("a.txt", "modified")}
+    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), name, "a.txt")
+    assert (sandbox.root / "out/a.txt").read_text() == "outer\n"
+    assert re.findall(r"would delete snapshot (\S+)", sandbox.run_ok("delete", "-n", name, first).stderr) == [first]
+    sandbox.run_ok("delete", name)
+    assert sandbox.run_ok("list").stdout == ""
+    assert sandbox.run("diff", first).returncode == 1
+
+
+def test_snapshots_named_the_old_way_are_numbered_once_in_time_order(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    data = sandbox.data()
+    names = ["2026-11-15_00:54:59", "2026-01-02_03:04:05", "2026-06-01_12:00:00"]
+    for name in names:
+        (data / name).mkdir(parents=True)
+        (data / name / "a.txt").write_text(name + "\n")
+    (data / "latest").symlink_to(data / names[0])
+    (data.parent / "excludes").mkdir()
+    (data.parent / "excludes" / names[0]).write_text("build\0")
+    listed = sandbox.run_ok("list").stdout
+    assert [line.split("\t")[:2] for line in listed.splitlines()] == [
+        ["1", "2026-01-02 03:04:05"], ["2", "2026-06-01 12:00:00"], ["3", "2026-11-15 00:54:59"]]
+    before = sandbox.state()
+    assert sandbox.run_ok("check").stdout == ""
+    assert changes(sandbox.run_ok("diff", "1", "3").stdout) == {("a.txt", "modified")}
+    assert sandbox.run_ok("diff", "2", names[2]).stdout == ""
+    sandbox.run_ok("restore", "-n", "1")
+    for args in (["create", "-n"], ["delete", "-n", "2"]):
+        result = sandbox.run_ok(*args)
+        assert len(re.findall(r"would give snapshot \S+ the number", result.stderr)) == 3
+    assert sandbox.state() == before
+    created = sandbox.run_ok("create")
+    assert record_ids(created.stdout) == ["4"] and created.stderr.count("gave snapshot") == 3
+    assert sorted(path.name for path in data.iterdir()) == [
+        "1_2026-01-02_030405", "2_2026-06-01_120000", "3_2026-11-15_005459", f"{sandbox.snapshot('4').name}", "latest"]
+    assert (data.parent / "excludes" / "3_2026-11-15_005459").read_text() == "build\0"
+    assert (data.parent / "sequence").read_text() == "4\n"
+    assert os.readlink(data / "latest") == str(sandbox.snapshot("4"))
+    assert sandbox.run_ok("list").stdout.splitlines()[:3] == listed.splitlines()
+    assert "gave snapshot" not in sandbox.run_ok("delete", "2").stderr
 
 
 def test_delete_removes_read_only_snapshots_and_goes_on_past_a_failure(sandbox: Sandbox) -> None:
@@ -317,29 +402,31 @@ def test_delete_removes_read_only_snapshots_and_goes_on_past_a_failure(sandbox: 
     (sandbox.source / "ro/f").write_text("read only\n")
     (sandbox.source / "ro/f").chmod(0o444)
     (sandbox.source / "ro").chmod(0o555)
-    ids = []
-    for _ in range(3):
-        sandbox.wait_for_a_new_second()
-        ids.append(record_ids(sandbox.run_ok("create").stdout)[0])
+    ids = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(3)]
     data = sandbox.data()
-    (data / f".deleting-{ids[1]}" / "blocks-the-rename").mkdir(parents=True)
+    kept = sandbox.snapshot(ids[1])
+    (data / f".deleting-{kept.name}" / "blocks-the-rename").mkdir(parents=True)
     result = sandbox.run("delete", stdin=sandbox.run_ok("list").stdout)
     assert result.returncode == 1 and ids[1] in result.stderr
     assert record_ids(sandbox.run_ok("list").stdout) == [ids[1]]
-    assert os.readlink(data / "latest") == str(data / ids[1])
-    assert stat.S_IMODE((data / ids[1] / "ro/f").stat().st_mode) == 0o444
+    assert os.readlink(data / "latest") == str(kept)
+    assert stat.S_IMODE((kept / "ro/f").stat().st_mode) == 0o444
     checked = sandbox.run("check")
-    assert (checked.returncode, checked.stdout) == (1, f".deleting-{ids[1]}\tpartly-deleted\n")
+    assert (checked.returncode, checked.stdout) == (1, f".deleting-{kept.name}\tpartly-deleted\n")
 
 
-def test_delete_takes_no_ids_as_arguments(sandbox: Sandbox) -> None:
-    sandbox.populate()
-    snapshot_id = record_ids(sandbox.run_ok("list").stdout)[0]
+def test_delete_takes_ids_as_arguments_or_on_standard_input_not_both(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    ids = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(3)]
     before = sandbox.state()
-    for stdin in ("", snapshot_id + "\n"):
-        result = sandbox.run("delete", snapshot_id, stdin=stdin)
-        assert (result.returncode, result.stdout) == (2, "")
+    dry_run = sandbox.run_ok("delete", "-n", ids[0], ids[2])
+    assert re.findall(r"would delete snapshot (\S+)", dry_run.stderr) == [ids[0], ids[2]]
+    for stdin in ("", ids[1] + "\n"):
+        result = sandbox.run("delete", ids[0], stdin=stdin)
+        assert (result.returncode, result.stdout) == (2, "") and "not both" in result.stderr
     assert sandbox.state() == before
+    assert sandbox.run_ok("delete", ids[0], ids[2]).stdout == ""
+    assert record_ids(sandbox.run_ok("list").stdout) == [ids[1]]
 
 
 def test_restore_delete_removes_only_what_the_newest_snapshot_holds(sandbox: Sandbox) -> None:
@@ -354,7 +441,6 @@ def test_restore_delete_removes_only_what_the_newest_snapshot_holds(sandbox: San
         result = sandbox.run("restore", *flags, "--delete", first)
         assert (result.returncode, result.stdout) == (1, "") and "new.txt" in result.stderr
         assert sandbox.state() == before
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     sandbox.run_ok("restore", "--delete", first)
     assert not (sandbox.source / "new.txt").exists()
@@ -369,21 +455,24 @@ def checked(box: Sandbox) -> tuple[int, str]:
 def test_check_reports_each_problem(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
-    sandbox.wait_for_a_new_second()
     second = record_ids(sandbox.run_ok("create").stdout)[0]
     data = sandbox.data()
     assert checked(sandbox) == (0, "")
-    (data / first / "dangling").symlink_to("nowhere")
+    (sandbox.snapshot(first) / "dangling").symlink_to("nowhere")
     broken = f"{first}\tbroken-symlinks\t1\n"
     assert checked(sandbox) == (0, broken)
+    (data / "stray").mkdir()
+    assert checked(sandbox) == (0, broken + "stray\tunknown\n")
+    (data / "stray").rmdir()
     (data / "latest").unlink()
     assert checked(sandbox) == (0, broken + "latest\tmissing\n")
     (data / "latest").symlink_to(data / "gone")
     assert checked(sandbox) == (1, broken + "latest\tbroken\n")
-    (data / f".partial-{second}").mkdir()
-    assert checked(sandbox) == (1, broken + f".partial-{second}\tincomplete\nlatest\tbroken\n")
-    (data / second).chmod(0)
-    assert checked(sandbox) == (1, broken + f"{second}\tunreadable\n.partial-{second}\tincomplete\nlatest\tbroken\n")
+    partial = f".partial-9_{sandbox.snapshot(second).name.split('_', 1)[1]}"
+    (data / partial).mkdir()
+    assert checked(sandbox) == (1, broken + f"{partial}\tincomplete\nlatest\tbroken\n")
+    sandbox.snapshot(second).chmod(0)
+    assert checked(sandbox) == (1, broken + f"{second}\tunreadable\n{partial}\tincomplete\nlatest\tbroken\n")
 
 
 def test_repositories_made_by_hlinkctl_keep_working(sandbox: Sandbox) -> None:
@@ -391,14 +480,13 @@ def test_repositories_made_by_hlinkctl_keep_working(sandbox: Sandbox) -> None:
     sandbox.run_ok("init", tool=old)
     sandbox.run_ok("snapshot", tool=old)
     assert (Path(sandbox.config_value("BACKUP_DIR")) / "logs").is_dir()
-    first = record_ids(sandbox.run_ok("list").stdout)[0]
+    assert record_ids(sandbox.run_ok("list").stdout) == ["1"]
     assert sandbox.run_ok("check").stdout == ""
-    sandbox.wait_for_a_new_second()
-    second = record_ids(sandbox.run_ok("create").stdout)[0]
-    assert inode(sandbox.data() / first / "a.txt") == inode(sandbox.data() / second / "a.txt")
-    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), first, "a.txt")
+    assert record_ids(sandbox.run_ok("create").stdout) == ["2"]
+    assert inode(sandbox.snapshot("1") / "a.txt") == inode(sandbox.snapshot("2") / "a.txt")
+    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), "1", "a.txt")
     assert (sandbox.root / "out/a.txt").read_text() == "outer\n"
-    assert sandbox.run_ok("diff", first, second).stdout == ""
+    assert sandbox.run_ok("diff", "1", "2").stdout == ""
     sandbox.run_ok("delete", stdin=sandbox.run_ok("list").stdout)
     assert sandbox.run_ok("list").stdout == ""
 
@@ -429,8 +517,34 @@ def test_storage_names_are_one_to_one_short_and_never_old_names(paths: list[str]
     names = storage_names("safe_name", paths)
     assert len(set(names)) == len(paths)
     assert not [name for name in names if "/" in name or "\n" in name or len(os.fsencode(name)) > 200]
+    encoded = storage_names("encoded_name", paths)
+    assert all(name not in encoded or encoded.index(name) == i for i, name in enumerate(names))
     plain = [path for path in paths if "\n" not in path]
     assert not set(storage_names("safe_name", plain)) & set(storage_names("old_safe_name", plain))
+
+
+def test_storage_names_are_the_path_with_double_underscores(sandbox: Sandbox) -> None:
+    assert storage_names("safe_name", ["/home/adhd/test", "/home/adhd/my_dir", "/a/_b", "/a_/b"]) == [
+        "home__adhd__test", "home__adhd__my_dir", "a__%5Fb", "a%5F__b"]
+    sandbox.run_ok("init")
+    assert sandbox.config_value("BACKUP_DIR") == str(sandbox.backups / storage_names("safe_name", [str(sandbox.source)])[0])
+
+
+def test_storage_under_the_earlier_encoded_name_is_found(sandbox: Sandbox) -> None:
+    encoded = sandbox.backups / storage_names("encoded_name", [str(sandbox.source)])[0]
+    (encoded / "data").mkdir(parents=True)
+    sandbox.run_ok("init")
+    assert sandbox.config_value("BACKUP_DIR") == str(encoded)
+    assert record_ids(sandbox.run_ok("create").stdout) == ["1"]
+    assert sorted(path.name for path in sandbox.backups.iterdir()) == [encoded.name]
+
+
+def test_storage_goes_under_data_backup_when_data_is_mounted(sandbox: Sandbox) -> None:
+    del sandbox.env["RSYNC_BACKUP_ROOT"]
+    mounted = subprocess.run(["mountpoint", "-q", "/data"], check=False).returncode == 0
+    root = "/data/backup/rsync" if mounted else str(sandbox.home / ".rsync_backups")
+    result = sandbox.run_ok("init", "-n")
+    assert f"create {root}/{storage_names('safe_name', [str(sandbox.source)])[0]}" in result.stderr
 
 
 @pytest.mark.parametrize("name", ["cost$USER", "`touch PWNED`", "$RECYCLE.BIN", "it's \"quoted\""])
@@ -442,7 +556,7 @@ def test_a_path_with_shell_characters_stays_one_path(sandbox: Sandbox, name: str
     storage = Path(sandbox.config_value("BACKUP_DIR", directory))
     assert storage.parent == sandbox.backups and storage.is_dir()
     snapshot_id = record_ids(sandbox.run_ok("create", cwd=directory).stdout)[0]
-    assert (storage / "data" / snapshot_id / "f.txt").exists()
+    assert (sandbox.snapshot(snapshot_id, directory) / "f.txt").exists()
     assert not list(sandbox.root.rglob("PWNED"))
 
 
@@ -480,16 +594,8 @@ def test_diff_reports_a_change_of_type_as_modified(sandbox: Sandbox) -> None:
     (source / "lnk").write_text("a file now\n")
     expected = {("typ", "modified"), ("dtyp", "modified"), ("dtyp/q", "removed"), ("lnk", "modified")}
     assert changes(sandbox.run_ok("diff", first).stdout) == expected
-    sandbox.wait_for_a_new_second()
     second = record_ids(sandbox.run_ok("create").stdout)[0]
     assert changes(sandbox.run_ok("diff", first, second).stdout) == expected
-
-
-def test_completions_know_the_init_alias() -> None:
-    script = (f"source {ROOT}/completions/bash/{TOOL.name}.bash; COMP_WORDS=({TOOL.name} init -); "
-              f'COMP_CWORD=2; _{TOOL.name}; printf "%s\\n" "${{COMPREPLY[@]}}"')
-    offered = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.split()
-    assert {"-n", "--dry-run"} <= set(offered)
 
 
 def test_restore_brings_back_what_the_snapshot_holds_whatever_excludes_says_now(sandbox: Sandbox) -> None:
@@ -513,11 +619,10 @@ def test_restore_delete_spares_what_the_snapshot_left_out(sandbox: Sandbox) -> N
     (sandbox.source / "build/x").write_text("built\n")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
     config.write_text(plain)
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     sandbox.run_ok("restore", "--delete", first)
     assert (sandbox.source / "build/x").exists()
-    (sandbox.data().parent / "excludes" / first).unlink()
+    (sandbox.data().parent / "excludes" / sandbox.snapshot(first).name).unlink()
     config.write_text(plain + "EXCLUDES=(build)\n")
     sandbox.run_ok("restore", "--delete", first)
     assert (sandbox.source / "build/x").exists()
@@ -552,7 +657,6 @@ def test_long_paths_keep_their_names_under_name_max(sandbox: Sandbox) -> None:
     old_repository = long_directory(sandbox.root / "old-made")
     sandbox.run_ok("init", tool=sandbox.old_tool(), cwd=old_repository)
     sandbox.run_ok("snapshot", tool=sandbox.old_tool(), cwd=old_repository)
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create", cwd=old_repository)
     assert len(record_ids(sandbox.run_ok("list", cwd=old_repository).stdout)) == 2
     new_repository = long_directory(sandbox.root / "new-made")
@@ -610,18 +714,6 @@ def test_list_old_shows_what_uninstall_old_removes(tmp_path: Path) -> None:
     assert sorted(path for path in prefix.rglob("*") if not path.is_dir()) == installed
 
 
-def test_fish_completes_directories_after_initialise(tmp_path: Path) -> None:
-    if shutil.which("fish") is None:
-        pytest.skip("fish is not installed")
-    (tmp_path / "subdir").mkdir()
-    script = (f"source {ROOT}/completions/fish/{TOOL.name}.fish; "
-              f"complete -C '{TOOL.name} initialise su'; complete -C '{TOOL.name} init su'")
-    env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path)}
-    offered = subprocess.run(["fish", "--no-config", "-c", script], cwd=tmp_path, env=env,
-                             capture_output=True, text=True, check=True).stdout.split()
-    assert offered == ["subdir/", "subdir/"]
-
-
 def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
     config = sandbox.source / CONFIG
@@ -632,7 +724,6 @@ def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sand
     config.write_text(plain + "EXCLUDES=(tmp)\n")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
     config.write_text(plain + "EXCLUDES=(build)\n")
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     for name in ("build/new", "tmp/new"):
         (sandbox.source / name).write_text("in no snapshot\n")
@@ -694,7 +785,7 @@ def test_a_file_that_fails_to_read_part_way_is_left_out_not_kept_corrupt(sandbox
     result = sandbox.run("create")
     del sandbox.env["LD_PRELOAD"], sandbox.env["EIO_MATCH"]
     assert result.returncode == 0 and "thesis.pdf" in result.stderr
-    snapshot = sandbox.data() / record_ids(result.stdout)[0]
+    snapshot = sandbox.snapshot(record_ids(result.stdout)[0])
     assert (snapshot / "a.txt").exists() and not (snapshot / "thesis.pdf").exists()
 
 
@@ -707,7 +798,7 @@ def test_a_directory_rsync_could_not_read_is_kept_empty_and_readable(sandbox: Sa
     (sandbox.source / "lockdir").chmod(0o755)
     assert created.returncode == 0
     snapshot_id = record_ids(created.stdout)[0]
-    kept = sandbox.data() / snapshot_id / "lockdir"
+    kept = sandbox.snapshot(snapshot_id) / "lockdir"
     assert stat.S_IMODE(kept.stat().st_mode) == 0o500 and not list(kept.iterdir())
     assert sandbox.run_ok("list").stderr == ""
     sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), snapshot_id)
@@ -735,7 +826,6 @@ def test_restore_delete_follows_no_link_on_the_way_to_a_path(sandbox: Sandbox) -
     first = record_ids(sandbox.run_ok("create").stdout)[0]
     (source / "a").rename(source / "b")
     (source / "a").symlink_to(source / "b")
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     (source / "a").unlink()
     (source / "b").rename(source / "a")
@@ -758,7 +848,6 @@ def test_restore_delete_follows_no_link_the_newest_snapshot_holds(sandbox: Sandb
     (source / "build").mkdir()
     (source / "build/report.txt").write_text("report\n")
     (source / "out").symlink_to(source / "build")
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     (source / "out").unlink()
     (source / "out").mkdir()
@@ -772,7 +861,6 @@ def test_restore_delete_tells_link_targets_apart_by_a_trailing_newline(sandbox: 
     sandbox.run_ok("initialise")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
     (sandbox.source / "l").symlink_to("target")
-    sandbox.wait_for_a_new_second()
     sandbox.run_ok("create")
     (sandbox.source / "l").unlink()
     (sandbox.source / "l").symlink_to("target\n")
@@ -842,3 +930,138 @@ def test_create_keeps_no_snapshot_of_a_source_it_cannot_list(sandbox: Sandbox, c
     assert (result.returncode, result.stdout) == ((1, "") if cause == "mode" else (23, ""))
     assert sandbox.run_ok("list").stdout == ""
     assert not [path for path in sandbox.data().iterdir() if path.name != "latest"] if sandbox.data().exists() else True
+
+
+def bash_completion(box: Sandbox, line: str) -> list[str]:
+    """What the bash completion offers for LINE, the cursor at its end, run in src/."""
+    script = (f"source {ROOT}/completions/bash/{TOOL.name}.bash; COMP_LINE=$1; COMP_POINT=${{#1}}; "
+              f'_{TOOL.name}; printf "%s\\n" "${{COMPREPLY[@]}}"')
+    result = subprocess.run(["bash", "-c", script, "bash", line], cwd=box.source, env=box.env,
+                            capture_output=True, text=True, check=True)
+    return sorted(word for word in result.stdout.split("\n") if word)
+
+
+def fish_completion(box: Sandbox, line: str) -> list[str]:
+    """What the fish completion offers for LINE, run in src/: candidate and description, one per line."""
+    if shutil.which("fish") is None:
+        pytest.skip("fish is not installed")
+    script = f"source {ROOT}/completions/fish/{TOOL.name}.fish; complete -C {shlex.quote(line)}"
+    result = subprocess.run(["fish", "--no-config", "-c", script], cwd=box.source, env=box.env,
+                            capture_output=True, text=True, check=True)
+    return sorted(result.stdout.splitlines())
+
+
+def completion_sandbox(box: Sandbox) -> str:
+    """src initialised with one snapshot and one named the old way, src/ holding
+    files and the directories plain, inner and fresh, the tool on PATH; the
+    number of the snapshot create made"""
+    box.run_ok("init")
+    first = record_ids(box.run_ok("create").stdout)[0]
+    (box.data() / "2026-01-01_12:00:00").mkdir()
+    box.env["PATH"] = f"{ROOT}:{box.env['PATH']}"
+    return first
+
+
+def test_bash_completes_numbers_directories_and_the_paths_in_a_snapshot(sandbox: Sandbox) -> None:
+    first = completion_sandbox(sandbox)
+    directories = ["fresh", "inner", "plain"]
+    cases = {"restore ": [first, "2"], "delete ": [first, "2"], f"delete {first} ": [first, "2"],
+             f"diff {first} ": [first, "2"], f"diff {first} 2 ": [], "restore 1 pl": ["plain/"],
+             "restore 1 plain/": ["plain/p.txt"], "restore --to /x 1 inner/s": ["inner/sub/"],
+             "init ": directories, "init fresh ": [], "-C ": directories, "restore --to ": directories,
+             "list --older ": [], "restore --exclude ": [], "create ": [], "check ": [], "list ": [], "status ": [],
+             f"-C {sandbox.root} restore ": [], f"-C {sandbox.source}/plain restore ": [first, "2"]}
+    for line, offered in cases.items():
+        assert bash_completion(sandbox, f"{TOOL.name} {line}") == sorted(offered), line
+
+
+def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapshot(sandbox: Sandbox) -> None:
+    first = completion_sandbox(sandbox)
+    dated = sorted([f"{first}\t{record_dates(sandbox)[0]}", "2\t2026-01-01 12:00:00"])
+    directories = ["fresh/\tDirectory", "inner/\tDirectory", "plain/\tDirectory"]
+    cases = {"restore ": dated, "delete ": dated, f"delete {first} ": dated, f"diff {first} ": dated,
+             f"diff {first} 2 ": [], "restore 1 pl": ["plain/"], "init ": directories, "-C ": directories,
+             "restore --to ": directories, "list --older ": [], "list --last ": [], "restore --exclude ": [],
+             "create ": [], "check ": [], "list ": [], "status ": [], f"-C {sandbox.source}/plain restore ": dated}
+    for line, offered in cases.items():
+        assert fish_completion(sandbox, f"{TOOL.name} {line}") == offered, line
+
+
+def record_dates(box: Sandbox) -> list[str]:
+    return [line.split("\t")[1] for line in box.run_ok("list").stdout.splitlines()]
+
+
+def test_delete_with_a_terminal_on_stdin_waits_for_nothing(sandbox: Sandbox) -> None:
+    sandbox.populate()
+    before = sandbox.state()
+    leader, follower = pty.openpty()
+    try:
+        result = subprocess.run([str(TOOL), "delete", "-n"], cwd=sandbox.source, stdin=follower,
+                                capture_output=True, text=True, env=sandbox.env, timeout=30)
+    finally:
+        os.close(follower)
+        os.close(leader)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert f"{TOOL.name} list --older 30 | {TOOL.name} delete -n" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert sandbox.state() == before
+
+
+def help_phrases() -> dict[str, str]:
+    """Each command of the top-level help and the phrase after it."""
+    lines = subprocess.run([str(TOOL), "--help"], capture_output=True, text=True, check=True).stdout.splitlines()
+    phrases: dict[str, str] = {}
+    for i, line in enumerate(lines):
+        match = re.match(r"^  ([a-z]+)\b(.*?)(?:\s{2,}(\S.*))?$", line)
+        if match and match.group(1) != TOOL.name:
+            phrases[match.group(1)] = match.group(3) or lines[i + 1].strip()
+    return phrases
+
+
+def test_the_help_fits_one_screen_and_every_command_has_its_own() -> None:
+    result = subprocess.run([str(TOOL), "--help"], capture_output=True, text=True)
+    lines = result.stdout.splitlines()
+    assert result.returncode == 0 and len(lines) <= 24 and max(map(len, lines)) <= 80
+    commands = sorted(help_phrases())
+    assert commands == sorted(name for name in OPTIONS if name != "initialise")
+    for command in commands + ["initialise"]:
+        own = subprocess.run([str(TOOL), command, "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        assert own.returncode == 0 and own.stdout.startswith("Usage:\n"), command
+        assert f"{TOOL.name} {'init' if command == 'initialise' else command}" in own.stdout.splitlines()[1]
+        assert own.stdout != result.stdout
+
+
+def test_completions_describe_commands_with_the_phrases_of_the_help() -> None:
+    phrases = help_phrases()
+    fish = (ROOT / "completions/fish" / f"{TOOL.name}.fish").read_text()
+    fished = dict(re.findall(r"-a (\w+) -d '([^']*)'", fish))
+    zsh = (ROOT / "completions/zsh" / f"_{TOOL.name}").read_text()
+    zshed = {name: text.replace("\\:", ":") for name, text in re.findall(r"^    '(\w+):(.*)'$", zsh, re.M)}
+    for command, phrase in phrases.items():
+        assert fished[command] == phrase and zshed[command] == phrase, command
+
+
+def test_status_prints_the_source_and_the_bare_command_status_then_help(sandbox: Sandbox) -> None:
+    result = sandbox.run("status")
+    assert (result.returncode, result.stdout) == (1, "") and CONFIG in result.stderr
+    sandbox.run_ok("init")
+    storage = sandbox.config_value("BACKUP_DIR")
+    assert sandbox.run_ok("status").stdout.split("\t")[:5] == [str(sandbox.source), storage, "0", "", ""]
+    record = record_ids(sandbox.run_ok("create").stdout)
+    sandbox.run_ok("create")
+    fields = sandbox.run_ok("status", cwd=sandbox.source / "plain").stdout.rstrip("\n").split("\t")
+    assert fields[:5] == [str(sandbox.source), storage, "2", "2", record_dates(sandbox)[1]] and record == ["1"]
+    assert int(fields[5]) > 0
+    bare = sandbox.run_ok(cwd=sandbox.source)
+    assert bare.stdout.startswith(sandbox.run_ok("status").stdout + "usage: ")
+    elsewhere = sandbox.run(cwd=sandbox.root)
+    assert elsewhere.returncode == 1 and elsewhere.stdout.startswith("usage: ") and CONFIG in elsewhere.stderr
+
+
+def test_dash_c_runs_as_if_started_in_the_directory(sandbox: Sandbox) -> None:
+    sandbox.populate()
+    inner = sandbox.source / "inner"
+    assert sandbox.run_ok("-C", str(inner), "list", cwd=sandbox.root).stdout == sandbox.run_ok("list", cwd=inner).stdout
+    assert sandbox.run_ok("-C", "src", "-C", "inner", "status", cwd=sandbox.root).stdout.startswith(f"{inner}\t")
+    result = sandbox.run("-C", str(sandbox.root / "nowhere"), "list")
+    assert (result.returncode, result.stdout) == (2, "")
