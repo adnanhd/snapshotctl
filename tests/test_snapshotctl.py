@@ -620,3 +620,108 @@ def test_fish_completes_directories_after_initialise(tmp_path: Path) -> None:
     offered = subprocess.run(["fish", "--no-config", "-c", script], cwd=tmp_path, env=env,
                              capture_output=True, text=True, check=True).stdout.split()
     assert offered == ["subdir/", "subdir/"]
+
+
+def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    config = sandbox.source / CONFIG
+    plain = config.read_text()
+    for name in ("build/a", "tmp/x"):
+        (sandbox.source / name).parent.mkdir(exist_ok=True)
+        (sandbox.source / name).write_text("old\n")
+    config.write_text(plain + "EXCLUDES=(tmp)\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    config.write_text(plain + "EXCLUDES=(build)\n")
+    sandbox.wait_for_a_new_second()
+    sandbox.run_ok("create")
+    for name in ("build/new", "tmp/new"):
+        (sandbox.source / name).write_text("in no snapshot\n")
+    sandbox.run_ok("restore", "--delete", first)
+    assert all((sandbox.source / name).exists() for name in ("build/a", "build/new", "tmp/x", "tmp/new"))
+
+
+def test_restore_delete_refuses_a_path_deep_in_a_directory_the_newest_snapshot_lacks(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    (sandbox.source / "d/e").mkdir(parents=True)
+    (sandbox.source / "d/e/a").write_text("backed up\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (sandbox.source / "d/e/new").write_text("in no snapshot\n")
+    (sandbox.source / "d/e/a").write_text("changed since\n")
+    before = sandbox.state()
+    for flags in (["-n"], []):
+        result = sandbox.run("restore", *flags, "--delete", first)
+        assert result.returncode == 1 and "d/e/new" in result.stderr
+        assert sandbox.state() == before
+
+
+EIO_SHIM = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+/* read() on a file whose path holds $EIO_MATCH fails with EIO past byte 4096 */
+ssize_t read(int fd, void *buf, size_t count) {
+    static ssize_t (*real_read)(int, void *, size_t);
+    const char *match = getenv("EIO_MATCH");
+    char link[64], path[4096];
+    ssize_t length;
+    if (!real_read) real_read = dlsym(RTLD_NEXT, "read");
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    length = readlink(link, path, sizeof path - 1);
+    if (match && length > 0 && (path[length] = 0, strstr(path, match))) {
+        off_t offset = lseek(fd, 0, SEEK_CUR);
+        if (offset >= 4096) { errno = EIO; return -1; }
+        if (count > (size_t)(4096 - offset)) count = 4096 - offset;
+    }
+    return real_read(fd, buf, count);
+}
+"""
+
+
+def test_a_file_that_fails_to_read_part_way_is_left_out_not_kept_corrupt(sandbox: Sandbox) -> None:
+    compiler = shutil.which("cc") or shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("no C compiler for the read() shim")
+    (sandbox.root / "eio.c").write_text(EIO_SHIM)
+    subprocess.run([compiler, "-shared", "-fPIC", "-o", str(sandbox.root / "eio.so"), str(sandbox.root / "eio.c"),
+                    "-ldl"], check=True, capture_output=True)
+    sandbox.run_ok("initialise")
+    (sandbox.source / "thesis.pdf").write_bytes(os.urandom(20000))
+    sandbox.env.update(LD_PRELOAD=str(sandbox.root / "eio.so"), EIO_MATCH="thesis")
+    result = sandbox.run("create")
+    del sandbox.env["LD_PRELOAD"], sandbox.env["EIO_MATCH"]
+    assert result.returncode == 0 and "thesis.pdf" in result.stderr
+    snapshot = sandbox.data() / record_ids(result.stdout)[0]
+    assert (snapshot / "a.txt").exists() and not (snapshot / "thesis.pdf").exists()
+
+
+def test_a_directory_rsync_could_not_read_is_kept_empty_and_readable(sandbox: Sandbox) -> None:
+    sandbox.run_ok("initialise")
+    (sandbox.source / "lockdir").mkdir()
+    (sandbox.source / "lockdir/x").write_text("unread\n")
+    (sandbox.source / "lockdir").chmod(0)
+    created = sandbox.run("create")
+    (sandbox.source / "lockdir").chmod(0o755)
+    assert created.returncode == 0
+    snapshot_id = record_ids(created.stdout)[0]
+    kept = sandbox.data() / snapshot_id / "lockdir"
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o500 and not list(kept.iterdir())
+    assert sandbox.run_ok("list").stderr == ""
+    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), snapshot_id)
+    sandbox.run_ok("delete", stdin=snapshot_id + "\n")
+    assert sandbox.run_ok("list").stdout == ""
+
+
+def test_create_without_its_source_fails_and_still_creates_in_the_parent(sandbox: Sandbox) -> None:
+    inner = sandbox.source / "inner"
+    sandbox.run_ok("initialise")
+    sandbox.run_ok("initialise", cwd=inner)
+    with open(inner / CONFIG, "a") as config:
+        config.write("SOURCE_DIR=./missing\n")
+    result = sandbox.run("create", cwd=inner)
+    assert (result.returncode, result.stdout) == (1, "") and "no directory ./missing" in result.stderr
+    assert not (sandbox.data(inner).parent / "excludes").exists() and not sandbox.data(inner).exists()
+    assert len(record_ids(sandbox.run_ok("list").stdout)) == 1
