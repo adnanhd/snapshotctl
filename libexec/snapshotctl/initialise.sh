@@ -20,17 +20,13 @@ run() {
         say "$REPO_ROOT holds a $CONFIG already."
         return 0
     fi
-    storage="$RSYNC_BACKUP_ROOT/$(safe_name "$REPO_ROOT")"
+    storage=$(storage_for "$RSYNC_BACKUP_ROOT" "$REPO_ROOT")
     if [ "$DRY_RUN" = true ]; then
         say "would write $REPO_ROOT/$CONFIG and create $storage"
         return 0
     fi
     open_log
     mkdir -p "$storage"
-    cat >"$REPO_ROOT/$CONFIG" <<EOF
-# Backup repository configuration for ${REPO_ROOT}
-SOURCE_DIR="./"
-BACKUP_DIR="${storage}"
-EOF
+    write_config "$REPO_ROOT/$CONFIG" SOURCE_DIR=./ BACKUP_DIR="$storage"
     say "initialised $REPO_ROOT, storage $storage"
 }
