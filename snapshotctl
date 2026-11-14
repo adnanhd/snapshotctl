@@ -125,7 +125,9 @@ with_sizes() {
 
 # require_snapshot ID...: die unless every ID names a snapshot
 require_snapshot() {
-    require_known "$@" < <(snapshot_dates | cut -f1)
+    local known
+    known=$(snapshot_dates | cut -f1)
+    require_known "$@" <<<"$known"
 }
 
 [ $# -ge 1 ] || usage 1 >&2

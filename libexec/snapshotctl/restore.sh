@@ -39,10 +39,8 @@ run() {
             sources+=("$snapshot/./${path#./}")
         done
     fi
-    # The excluded paths were never copied: rsync --delete leaves them alone.
-    build_exclude_params rsync
-    options+=("${EXCLUDE_PARAMS[@]}")
     if [ "$delete" = true ]; then
+        protect_excluded
         refuse_unbacked_deletions
         options+=(--delete)
     fi
@@ -57,17 +55,33 @@ run() {
     say "restored snapshot $id into $target"
 }
 
+# protect_excluded: keep rsync --delete off the paths left out of the
+# snapshot, as create recorded them, and off those EXCLUDES leaves out now;
+# a protect rule, unlike an exclude, still restores what the snapshot holds
+protect_excluded() {
+    local pattern record="$BACKUP_DIR/excludes/$id"
+    local -a patterns=()
+    if [ -f "$record" ]; then
+        mapfile -d '' -t patterns <"$record"
+    fi
+    build_exclude_params rsync
+    for pattern in "${patterns[@]}" "${EXCLUDE_PATTERNS[@]}"; do
+        options+=(--filter="P $pattern")
+    done
+}
+
 # refuse_unbacked_deletions: die when rsync --delete would remove from the
 # target a path that the newest snapshot does not hold unchanged, which no
-# snapshot could then bring back
+# snapshot could then bring back; the records are compared byte by byte
 refuse_unbacked_deletions() {
     local deleted unbacked
     [ -d "$target" ] || return 0
     deleted=$(rsync_records --archive --delete "${options[@]}" "${sources[@]}" "$target/" |
-        awk -F '\t' '$2 == "removed" { print $1 }')
+        LC_ALL=C awk -F '\t' '$2 == "removed" { print $1 }')
     [ -n "$deleted" ] || return 0
     unbacked=$(compare_trees "$BACKUP_DIR/data/latest" "$target" "${EXCLUDE_PARAMS[@]}" |
-        awk -F '\t' '$2 != "removed" { print $1 }' | grep -Fx -f <(printf '%s\n' "$deleted") || true)
+        LC_ALL=C awk -F '\t' 'NR == FNR { deleted[$0]; next } $2 != "removed" && ($1 in deleted) { print $1 }' \
+            <(printf '%s\n' "$deleted") -)
     [ -z "$unbacked" ] ||
         die "restore --delete would remove what the newest snapshot does not hold; create a snapshot first:"$'\n'"$unbacked"
 }
