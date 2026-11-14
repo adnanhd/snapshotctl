@@ -1,122 +1,34 @@
-# hlinkctl
+# snapshotctl
 
-A command-line tool for managing incremental backups using [rsync](https://rsync.samba.org/) with hard-link-based snapshots.
+Incremental snapshots of a directory tree with [rsync](https://rsync.samba.org/): files unchanged since the latest snapshot are hard links to it.
 
-## Features
+## Commands
 
-- Initialize a backup repository (creates a `.myrsyncbackup` file)
-- Take incremental snapshot backups using rsync with hard-linking
-- Prune snapshots (interactive or option-based: `--last`, `--first`, `--older`, `--newer`, `--all`)
-- Restore snapshots with optional `--delete` and `--exclude` flags
-- Compare snapshots (diff) including live state comparison
-- Check snapshot integrity (broken symlinks, readability)
-- View logs and list snapshots
+| Command | Does |
+|---------|------|
+| `initialise [-n] [<path>]` | Make a directory a backup source: write its `.myrsyncbackup`, create its storage. `init` is an alias. |
+| `create [-n] [--force-full]` | Copy the source into a new snapshot and print its record. |
+| `list [--older N] [--newer N] [--first N] [--last N]` | Print one record per snapshot, oldest first: `id<TAB>date<TAB>size`. |
+| `delete [-n]` | Delete the snapshots whose ids begin the lines on standard input. |
+| `restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]` | Copy a snapshot, or paths in it, back into the source or `<dir>`. |
+| `diff <id> [<id2>]` | Print one record per changed path, `path<TAB>added\|removed\|modified`, from `<id>` to `<id2>` or to the live source. |
+| `check` | Print one record per problem found in the snapshots. |
 
-## Repository Structure
-
-```
-hlinkctl/
-├── hlinkctl                    # Main script
-├── lib/                       # Shared libraries (git submodule)
-│   ├── common.sh
-│   └── prune.sh
-├── libexec/hlinkctl/           # Command modules
-│   ├── init.sh
-│   ├── snapshot.sh
-│   ├── prune.sh
-│   ├── restore.sh
-│   ├── check.sh
-│   ├── diff.sh
-│   ├── size.sh
-│   ├── log.sh
-│   └── list.sh
-├── completions/
-│   ├── bash/hlinkctl.bash
-│   └── fish/hlinkctl.fish
-├── Makefile
-└── README.md
-```
-
-## Installation
+Selecting and acting are separate: `list` prints records, `delete` reads them.
 
 ```bash
-git clone --recurse-submodules git@github.com:adnanhd/hlinkctl.git
-cd hlinkctl
-make install
+snapshotctl list --older 30 | snapshotctl delete -n   # what would go
+snapshotctl list --older 30 | snapshotctl delete
+snapshotctl restore --to /tmp/old "$(snapshotctl list --last 1 | cut -f1)" notes.txt
 ```
 
-### Custom Install Location
+Standard output carries records only, one per line, tab-separated, id first; messages and summaries go to standard error, and an empty answer prints nothing. Every command that writes takes `-n`, which reports what it would do and writes nothing. A write's log goes to `${XDG_STATE_HOME:-~/.local/state}/snapshotctl/<repository>.log`.
 
-```bash
-make PREFIX=/usr/local install
-```
-
-### What Gets Installed
-
-| Component | Default Location |
-|-----------|------------------|
-| Script (`hlinkctl`) | `~/.local/bin/` |
-| Libraries (`lib/*.sh`) | `~/.local/lib/hlinkctl/` |
-| Command modules (`libexec/`) | `~/.local/libexec/hlinkctl/` |
-| Bash completions | `~/.local/share/bash-completion/completions/` |
-| Fish completions | `~/.config/fish/completions/` |
-| Zsh completions | `~/.local/share/zsh/site-functions/` |
-| Manual pages | `~/.local/share/man/man1/`, `~/.local/share/man/man5/` |
-
-### Manual Pages and Zsh Completion
-
-`man hlinkctl` documents every command and option, and `man 5 hlinkctl.myrsyncbackup` the configuration file. man-db finds `~/.local/share/man` from `~/.local/bin` on `PATH`. Zsh has `/usr/local/share/zsh/site-functions` on its default `fpath`; for `~/.local`, add `fpath=(~/.local/share/zsh/site-functions $fpath)` before `compinit`.
-
-The section-1 pages and the zsh completion are generated from the source by `scripts/gen-docs.py`, which reads the dispatcher, `libexec/` and `lib/` and never runs the tools; it also prints where the hand-written bash and fish completions disagree with the code. Rerun it after changing a command or an option:
-
-```bash
-python3 scripts/gen-docs.py
-```
-
-The prose of each page is in `man/<command>.1.in`; the section-5 pages are written by hand.
-
-### Uninstall
-
-```bash
-make uninstall
-```
-
-## Usage
-
-```bash
-# Initialize a backup repository
-hlinkctl init /path/to/your/project
-
-# Create a snapshot
-hlinkctl snapshot [--dry-run] [--force-full]
-
-# Prune old snapshots
-hlinkctl prune                 # Interactive mode
-hlinkctl prune --last 3        # Remove newest 3
-hlinkctl prune --first 3       # Remove oldest 3
-hlinkctl prune --older 30      # Remove older than 30 days
-hlinkctl prune --newer 7       # Remove newer than 7 days
-hlinkctl prune --all           # Remove all
-
-# Restore a snapshot into the repository root (where .myrsyncbackup is)
-hlinkctl restore                           # Interactive selection
-hlinkctl restore 2024-01-15_10:30:00       # Specific snapshot
-hlinkctl restore --delete                  # Delete files not in snapshot (dangerous!)
-hlinkctl restore --exclude=.git            # Exclude patterns
-
-# Compare snapshots
-hlinkctl diff                  # Press Enter for current state vs snapshot
-
-# Other commands
-hlinkctl check                 # Verify snapshot integrity
-hlinkctl size                  # Show snapshot size
-hlinkctl log                   # View backup logs
-hlinkctl list                  # List all snapshots
-```
+`man snapshotctl` documents every command and option, and `man 5 snapshotctl.myrsyncbackup` the configuration file.
 
 ## Configuration
 
-Configuration is stored in `.myrsyncbackup` in your project root:
+`.myrsyncbackup` in the backed-up directory, written by `initialise`:
 
 ```bash
 SOURCE_DIR="./"
@@ -124,20 +36,36 @@ BACKUP_DIR="/path/to/rsync/backups"
 # Optional: EXCLUDES=(".cache" "node_modules" "*.log")
 ```
 
-### Default Excludes
+Without `EXCLUDES`, `.cache`, `tmp` and `__pycache__` are left out. `initialise` puts the storage under `RSYNC_BACKUP_ROOT` (default `~/.rsync_backups`).
 
-By default, the following are excluded:
-- `.cache`
-- `tmp`
-- `__pycache__`
+## Installation
 
-Override by defining an `EXCLUDES` array in your config file.
+```bash
+git clone --recurse-submodules git@github.com:adnanhd/snapshotctl.git
+cd snapshotctl
+make install                  # PREFIX=~/.local by default
+make PREFIX=/usr DESTDIR=pkg install
+make uninstall
+```
 
-## Environment Variables
+| Component | Installed to |
+|-----------|--------------|
+| `snapshotctl` | `PREFIX/bin/` |
+| command modules and `lib/common.sh` | `PREFIX/lib/snapshotctl/` |
+| completions | `PREFIX/share/bash-completion/completions/`, `PREFIX/share/fish/vendor_completions.d/`, `PREFIX/share/zsh/site-functions/` |
+| manual pages | `PREFIX/share/man/man1/`, `PREFIX/share/man/man5/` |
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `RSYNC_BACKUP_ROOT` | `~/.rsync_backups` | Root directory for rsync snapshots |
+The script finds its modules in the source tree (`libexec/snapshotctl/`, `lib/`) or under `PREFIX/lib/snapshotctl/`. `lib/` is the submodule [backuplib](https://github.com/adnanhd/backuplib).
+
+The section-1 page and the three completions are generated from the source by `scripts/gen-docs.py`, which reads the dispatcher, `libexec/` and `lib/` and never runs the tool; rerun it after changing a command or an option. The prose of the page is in `man/snapshotctl.1.in`; the section-5 page is written by hand.
+
+## Tests
+
+```bash
+make test
+```
+
+runs the pytest and Hypothesis suite in `tests/`: every run gets a scratch HOME, state directory, backup root and source tree under `$TMPDIR`. It checks that `delete` reads back unchanged what `list` prints, that `-n` writes nothing for every write command and option, that `delete` with no input does nothing, and that `list` prints records only.
 
 ## License
 
