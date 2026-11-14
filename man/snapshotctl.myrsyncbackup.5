@@ -6,7 +6,7 @@ snapshotctl.myrsyncbackup, .myrsyncbackup \- backup source configuration for sna
 .SH SYNOPSIS
 .I <directory>/.myrsyncbackup
 .SH DESCRIPTION
-.B snapshotctl initialise
+.B snapshotctl init
 writes
 .I .myrsyncbackup
 into the directory it is to back up.
@@ -24,7 +24,7 @@ These variables are read:
 Where the snapshots are kept, in
 .IR data/ .
 Required by every command but
-.BR initialise ,
+.BR init ,
 which sets it to
 .IR $RSYNC_BACKUP_ROOT/<name> .
 .TP
@@ -37,7 +37,7 @@ compares and
 .B restore
 restores into, relative to the directory of the file.
 Required by those three;
-.B initialise
+.B init
 sets it to
 .BR ./ .
 .TP
@@ -67,7 +67,7 @@ and
 When no directory at or above the current one holds the file, the
 command ends with status 1; a file that leaves a required variable empty
 ends it with status 3.
-.B initialise
+.B init
 writes every value quoted for the shell
 .RB ( "printf %q" ),
 so that a
@@ -78,7 +78,7 @@ earlier versions, with the values in double quotes, are read as they are.
 .EX
 # Backup repository configuration for /home/user/papers
 SOURCE_DIR=./
-BACKUP_DIR=/home/user/.rsync_backups/%2Fhome%2Fuser%2Fpapers
+BACKUP_DIR=/data/backup/rsync/home__user__papers
 EXCLUDES=(".cache" "node_modules" "*.log")
 .EE
 .SH SEE ALSO
