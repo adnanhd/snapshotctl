@@ -1,0 +1,23 @@
+# snapshotctl diff: the paths that differ from a snapshot to another, or to the live source
+
+run() {
+    local -a ids=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) usage 0 ;;
+            -*) die "diff: unknown option '$1'" $EXIT_INVALID_ARGS ;;
+            *) ids+=("$1") ;;
+        esac
+        shift
+    done
+    [ ${#ids[@]} -ge 1 ] && [ ${#ids[@]} -le 2 ] ||
+        die "diff takes one or two snapshot ids." $EXIT_INVALID_ARGS
+    enter_repo SOURCE_DIR BACKUP_DIR
+    require_snapshot "${ids[@]}"
+    if [ ${#ids[@]} -eq 2 ]; then
+        compare_trees "$BACKUP_DIR/data/${ids[0]}" "$BACKUP_DIR/data/${ids[1]}"
+    else
+        build_exclude_params rsync
+        compare_trees "$BACKUP_DIR/data/${ids[0]}" "$SOURCE_DIR" "${EXCLUDE_PARAMS[@]}"
+    fi
+}

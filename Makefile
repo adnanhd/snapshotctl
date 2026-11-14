@@ -1,51 +1,35 @@
+PROG := snapshotctl
+CONFIG := myrsyncbackup
+
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
-LIBDIR ?= $(PREFIX)/lib/hlinkctl
-LIBEXECDIR ?= $(PREFIX)/libexec/hlinkctl
+LIBDIR ?= $(PREFIX)/lib/$(PROG)
 BASH_COMPLETIONS_DIR ?= $(PREFIX)/share/bash-completion/completions
-FISH_COMPLETIONS_DIR ?= $(HOME)/.config/fish/completions
+FISH_COMPLETIONS_DIR ?= $(PREFIX)/share/fish/vendor_completions.d
 ZSH_COMPLETIONS_DIR ?= $(PREFIX)/share/zsh/site-functions
 MAN1DIR ?= $(PREFIX)/share/man/man1
 MAN5DIR ?= $(PREFIX)/share/man/man5
 
-install: hlinkctl
-	@echo "Installing hlinkctl..."
-	install -d $(BINDIR)
-	install -m 755 hlinkctl $(BINDIR)
-	@echo "Installing libraries..."
-	install -d $(LIBDIR)
-	install -m 644 lib/*.sh $(LIBDIR)
-	@echo "Installing command modules..."
-	install -d $(LIBEXECDIR)
-	install -m 644 libexec/hlinkctl/*.sh $(LIBEXECDIR)
-	@echo "Installing Bash completions..."
-	install -d $(BASH_COMPLETIONS_DIR)
-	install -m 644 completions/bash/hlinkctl.bash $(BASH_COMPLETIONS_DIR)/hlinkctl
-	@echo "Installing Fish completions..."
-	install -d $(FISH_COMPLETIONS_DIR)
-	install -m 644 completions/fish/hlinkctl.fish $(FISH_COMPLETIONS_DIR)/hlinkctl.fish
-	@echo "Installing Zsh completions..."
-	install -d $(ZSH_COMPLETIONS_DIR)
-	install -m 644 completions/zsh/_hlinkctl $(ZSH_COMPLETIONS_DIR)/_hlinkctl
-	@echo "Installing manual pages..."
-	install -d $(MAN1DIR) $(MAN5DIR)
-	install -m 644 man/hlinkctl.1 $(MAN1DIR)
-	install -m 644 man/hlinkctl.myrsyncbackup.5 $(MAN5DIR)
-	@echo "Installation complete."
+install: $(PROG)
+	install -Dm755 $(PROG) $(DESTDIR)$(BINDIR)/$(PROG)
+	install -d $(DESTDIR)$(LIBDIR)
+	install -m644 lib/common.sh libexec/$(PROG)/*.sh $(DESTDIR)$(LIBDIR)
+	install -Dm644 completions/bash/$(PROG).bash $(DESTDIR)$(BASH_COMPLETIONS_DIR)/$(PROG)
+	install -Dm644 completions/fish/$(PROG).fish $(DESTDIR)$(FISH_COMPLETIONS_DIR)/$(PROG).fish
+	install -Dm644 completions/zsh/_$(PROG) $(DESTDIR)$(ZSH_COMPLETIONS_DIR)/_$(PROG)
+	install -Dm644 man/$(PROG).1 $(DESTDIR)$(MAN1DIR)/$(PROG).1
+	install -Dm644 man/$(PROG).$(CONFIG).5 $(DESTDIR)$(MAN5DIR)/$(PROG).$(CONFIG).5
 
 uninstall:
-	@echo "Uninstalling hlinkctl..."
-	rm -f $(BINDIR)/hlinkctl
-	rm -rf $(LIBDIR)
-	rm -rf $(LIBEXECDIR)
-	rm -f $(BASH_COMPLETIONS_DIR)/hlinkctl
-	rm -f $(FISH_COMPLETIONS_DIR)/hlinkctl.fish
-	rm -f $(ZSH_COMPLETIONS_DIR)/_hlinkctl
-	rm -f $(MAN1DIR)/hlinkctl.1
-	rm -f $(MAN5DIR)/hlinkctl.myrsyncbackup.5
-	@echo "Uninstallation complete."
+	rm -f $(DESTDIR)$(BINDIR)/$(PROG)
+	rm -rf $(DESTDIR)$(LIBDIR)
+	rm -f $(DESTDIR)$(BASH_COMPLETIONS_DIR)/$(PROG)
+	rm -f $(DESTDIR)$(FISH_COMPLETIONS_DIR)/$(PROG).fish
+	rm -f $(DESTDIR)$(ZSH_COMPLETIONS_DIR)/_$(PROG)
+	rm -f $(DESTDIR)$(MAN1DIR)/$(PROG).1
+	rm -f $(DESTDIR)$(MAN5DIR)/$(PROG).$(CONFIG).5
 
 test:
-	tests/test.sh
+	python3 -m pytest tests
 
 .PHONY: install uninstall test

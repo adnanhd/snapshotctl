@@ -1,0 +1,127 @@
+#!/bin/bash
+#
+# snapshotctl - incremental rsync snapshots, unchanged files hard-linked
+#
+# Commands: initialise, create, list, delete, restore, diff, check
+# Run 'snapshotctl --help' for more information.
+#
+
+set -o errexit
+set -o nounset
+set -o pipefail
+
+SCRIPT_PATH="$(realpath "$0")"
+SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
+PROG=snapshotctl
+CONFIG=.myrsyncbackup
+
+# In the source tree the modules are in libexec/ and the library in lib/;
+# installed, both are in PREFIX/lib/snapshotctl/.
+if [ -d "$SCRIPT_DIR/libexec/$PROG" ]; then
+    MODULE_DIR="$SCRIPT_DIR/libexec/$PROG"
+    LIB_DIR="$SCRIPT_DIR/lib"
+else
+    MODULE_DIR="$(dirname "$SCRIPT_DIR")/lib/$PROG"
+    LIB_DIR="$MODULE_DIR"
+fi
+source "$LIB_DIR/common.sh"
+
+RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$HOME/.rsync_backups}"
+
+usage() {
+    cat <<'EOF'
+usage: snapshotctl <command> [<options>]
+
+snapshotctl - incremental rsync snapshots, unchanged files hard-linked
+
+Commands:
+  initialise [-n] [<path>]
+      Make <path>, or the current directory, a backup source.
+      It writes the .myrsyncbackup of the directory and creates its storage directory.
+      init is an alias.
+      Options:
+        -n, --dry-run : Report what would be written and write nothing.
+
+  create [-n] [--force-full]
+      Copy the source into a new snapshot and print its record.
+      Files unchanged since the latest snapshot are hard links to it.
+      A parent directory's repository, if there is one, is then snapshotted with the same options.
+      Options:
+        -n, --dry-run : Report what would be copied and write nothing, here or in a parent repository.
+        --force-full  : Copy every file instead of hard-linking unchanged ones.
+
+  list [--older N] [--newer N] [--first N] [--last N]
+      Print one record per snapshot, oldest first: id, date, size in bytes.
+      Options:
+        --older N : Only the snapshots older than N days.
+        --newer N : Only the snapshots newer than N days.
+        --first N : Then only the oldest N of those.
+        --last N  : Then only the newest N of those.
+
+  delete [-n]
+      Delete the snapshots whose ids begin the lines read on standard input.
+      It reads the records list prints, and does nothing without input.
+      Options:
+        -n, --dry-run : Report what would be deleted and delete nothing.
+
+  restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
+      Copy snapshot <id>, or only the given paths in it, into the source directory.
+      Options:
+        -n, --dry-run   : Report what would be copied and write nothing.
+        --to <dir>      : Restore into <dir> instead.
+        --delete        : Delete files not present in the snapshot (dangerous!)
+        --exclude <pat> : Leave out files matching <pat>.
+
+  diff <id> [<id2>]
+      Print one record per path that differs from snapshot <id> to <id2>.
+      Without <id2> the live source is compared: path, then added, removed or modified.
+
+  check
+      Print one record per problem found in the snapshots.
+      A problem is an unreadable snapshot, broken symbolic links in one, or a missing or broken latest link.
+
+Common options:
+  -h, --help     Show this help message and exit.
+
+Every other option belongs to one command and goes after it.
+EOF
+    exit "${1:-0}"
+}
+
+# snapshot_dates: "id<TAB>date" of every snapshot in BACKUP_DIR/data, oldest first
+snapshot_dates() {
+    [ -d "$BACKUP_DIR/data" ] || return 0
+    find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort |
+        awk '{ date = $0; sub(/_/, "T", date); print $0 "\t" date }'
+}
+
+# with_sizes: every record read on stdin, its snapshot's size in bytes appended
+with_sizes() {
+    local record
+    local -a records dirs=()
+    mapfile -t records
+    [ ${#records[@]} -gt 0 ] || return 0
+    for record in "${records[@]}"; do
+        dirs+=("$BACKUP_DIR/data/${record%%$'\t'*}")
+    done
+    paste <(printf '%s\n' "${records[@]}") <(du -s -l -b "${dirs[@]}" | cut -f1)
+}
+
+# require_snapshot ID...: die unless every ID names a snapshot
+require_snapshot() {
+    require_known "$@" < <(snapshot_dates | cut -f1)
+}
+
+[ $# -ge 1 ] || usage 1 >&2
+COMMAND="$1"
+shift
+case "$COMMAND" in
+    init|initialise) source "$MODULE_DIR/initialise.sh" ;;
+    create|list|delete|restore|diff|check) source "$MODULE_DIR/$COMMAND.sh" ;;
+    -h|--help) usage 0 ;;
+    *)
+        echo "$PROG: unknown command '$COMMAND'" >&2
+        usage 1 >&2
+        ;;
+esac
+run "$@"
