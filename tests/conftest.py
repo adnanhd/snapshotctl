@@ -170,6 +170,14 @@ def sandbox() -> Iterator[Sandbox]:
         yield box
 
 
+@pytest.fixture(scope="module")
+def populated() -> Iterator[Sandbox]:
+    """One populated sandbox for the tests that must leave it unchanged."""
+    with Sandbox() as box:
+        box.populate()
+        yield box
+
+
 def options_table() -> dict[str, list[tuple[str, bool]]]:
     """Every command's options as the source parses them, from gen-docs.py --options."""
     output = subprocess.run(["python3", str(ROOT / "scripts" / "gen-docs.py"), "--options", TOOL.name],

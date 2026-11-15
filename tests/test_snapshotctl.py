@@ -23,6 +23,7 @@ from conftest import CONFIG, ROOT, TOOL, Sandbox, options_table
 # a record of list: number, date, size
 RECORD = re.compile(r"([1-9]\d*)\t(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\t(\d+)")
 WRITE_VERBS = ["create", "delete", "init", "initialise", "restore"]
+OLD_TOOL = "hlinkctl"
 OLD_NAMES = ["snapshot", "prune", "size", "log"]
 OPTIONS = options_table()
 REPOSITORY_PATHS = {"src": ["a.txt", "plain", "inner/b.txt"], "inner": ["b.txt", "sub"]}
@@ -166,23 +167,44 @@ def test_create_in_a_parent_keeps_stdout_to_this_repository(sandbox: Sandbox) ->
 
 
 @pytest.mark.parametrize("name", OLD_NAMES)
-def test_old_commands_are_gone(sandbox: Sandbox, name: str) -> None:
-    sandbox.populate()
-    before = sandbox.state()
-    result = sandbox.run(name)
-    assert (result.returncode, result.stdout) == (1, "")
-    assert "unknown command" in result.stderr
-    assert sandbox.state() == before
-    assert not (ROOT / "hlinkctl").exists()
-
-
-@pytest.mark.parametrize("command", sorted(OPTIONS))
-def test_unknown_option_is_refused(sandbox: Sandbox, command: str) -> None:
-    sandbox.populate()
-    before = sandbox.state()
-    result = sandbox.run(command, "--no-such-option", stdin="x\n")
+def test_old_commands_are_gone(populated: Sandbox, name: str) -> None:
+    before = populated.state()
+    result = populated.run(name)
     assert (result.returncode, result.stdout) == (2, "")
-    assert sandbox.state() == before
+    assert result.stderr == f"{TOOL.name}: unknown command '{name}'; see {TOOL.name} --help\n"
+    assert populated.state() == before
+    assert not (ROOT / OLD_TOOL).exists()
+
+
+# A wrong invocation: arguments ({root} the sandbox), standard input, status, and what its one line says.
+WRONG = [
+    (["frobnicate"], None, 2, "unknown command 'frobnicate'; see"),
+    (["--frobnicate", "list"], None, 2, "unknown option '--frobnicate'; see"),
+    *[([command, "--no-such-option"], None, 2, "'--no-such-option'") for command in sorted(OPTIONS)],
+    (["restore", "99"], None, 1, "no such snapshot: 99"),
+    (["diff", "99"], None, 1, "no such snapshot: 99"),
+    (["delete", "99"], None, 1, "no such snapshot: 99"),
+    (["restore"], None, 2, "restore needs a snapshot id"),
+    (["restore", "abc"], None, 1, "no such snapshot: abc"),
+    (["list", "--older", "abc"], None, 2, "--older needs a number"),
+    (["list", "--first", "-3"], None, 2, "--first needs a number"),
+    *[([command, "extra"], None, 2, "'extra'") for command in ("create", "check", "status", "list")],
+    (["-C", "{root}/missing", "list"], None, 2, "cannot change into"),
+    (["init", "{root}/missing"], None, 2, "is not a directory"),
+    (["restore", "--to"], None, 2, "--to needs a directory"),
+    (["restore", "--exclude"], None, 2, "--exclude needs a pattern"),
+    (["delete", "1"], "1\n", 2, "not both"),
+]
+
+
+@pytest.mark.parametrize("args, stdin, status, says", WRONG, ids=[" ".join(case[0]) for case in WRONG])
+def test_a_wrong_invocation_is_refused_in_one_line_and_changes_nothing(
+        populated: Sandbox, args: list[str], stdin: str | None, status: int, says: str) -> None:
+    before = populated.state()
+    result = populated.run(*[arg.format(root=populated.root) for arg in args], stdin=stdin)
+    assert (result.returncode, result.stdout) == (status, "")
+    assert result.stderr.count("\n") == 1 and says in result.stderr, result.stderr
+    assert populated.state() == before
 
 
 @pytest.mark.parametrize("bad", ["nosuch", "..", ".", "latest", "../data"])
