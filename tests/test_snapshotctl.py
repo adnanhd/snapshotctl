@@ -1087,3 +1087,14 @@ def test_dash_c_runs_as_if_started_in_the_directory(sandbox: Sandbox) -> None:
     assert sandbox.run_ok("-C", "src", "-C", "inner", "status", cwd=sandbox.root).stdout.startswith(f"{inner}\t")
     result = sandbox.run("-C", str(sandbox.root / "nowhere"), "list")
     assert (result.returncode, result.stdout) == (2, "")
+
+
+def test_the_manual_pages_fit_150_lines_at_80_columns() -> None:
+    if shutil.which("man") is None:
+        pytest.skip("man is not installed")
+    pages = sorted((ROOT / "man").glob("*.[15]"))
+    assert len(pages) == 2
+    for page in pages:
+        rendered = subprocess.run(["man", "-l", str(page)], env={**os.environ, "MANWIDTH": "80", "MANPAGER": "cat"},
+                                  capture_output=True, text=True, check=True).stdout
+        assert 0 < len(rendered.splitlines()) <= 150, page.name
