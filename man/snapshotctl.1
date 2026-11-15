@@ -483,7 +483,7 @@ already, and
 with no input.
 .TP
 .B 1
-An unknown command (the help goes to standard error), no
+No
 .I .myrsyncbackup
 was found in the current directory or its parents, also for
 .B snapshotctl
@@ -503,7 +503,11 @@ in
 one whose status is not 23 or 24, ends the run with its own status.
 .TP
 .B 2
-An option the command does not know or without its value, a
+A command, or an option before it, that
+.B snapshotctl
+does not know, refused with one line that points at
+.BR "snapshotctl \-\-help" ;
+an option the command does not know or without its value, a
 .B \-C
 directory that cannot be entered,
 .B delete
