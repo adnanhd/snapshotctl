@@ -5,11 +5,8 @@ show_help() {
 Usage:
   snapshotctl status
 
-Print one record of the backup source of the current directory: the
-source, its storage, the number of snapshots, the number and date of the
-newest, and the bytes the storage takes, a file that snapshots share
-counted once. With no source here it says so on standard error and exits
-with status 1. snapshotctl with no command prints it before the help.
+Print one record of the backup source here: source, storage, number of
+snapshots, number and date of the newest, and the bytes the storage takes.
 HELP
     exit 0
 }

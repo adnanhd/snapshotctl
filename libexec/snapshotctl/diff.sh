@@ -5,10 +5,8 @@ show_help() {
 Usage:
   snapshotctl diff <id> [<id2>]
 
-Print one record per path that differs from snapshot <id> to <id2>: the
-path, then added, removed or modified. Without <id2> the live source is
-compared, what EXCLUDES leaves out left out. An id is a snapshot's number
-or its full name.
+Print one record per path that differs from snapshot <id> to <id2>, or
+to the live source: the path, then added, removed or modified.
 HELP
     exit 0
 }

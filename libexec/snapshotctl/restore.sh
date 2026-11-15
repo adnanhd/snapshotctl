@@ -5,14 +5,13 @@ show_help() {
 Usage:
   snapshotctl restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
 
-Copy snapshot <id>, its number or its full name, or only the given paths
-in it, into the source directory.
+Copy snapshot <id>, or the given paths in it, back into the source.
 
 Options:
   -n, --dry-run    Report what would be copied and write nothing.
   --to <dir>       Restore into <dir> instead.
-  --delete         Also delete what the snapshot does not hold, if the
-                   newest snapshot holds it unchanged.
+  --delete         Also delete what the snapshot lacks, when the newest
+                   snapshot holds it unchanged.
   --exclude <pat>  Leave out files matching <pat>.
 HELP
     exit 0

@@ -6,8 +6,8 @@ Usage:
   snapshotctl init [-n] [<path>]
 
 Make <path>, or the current directory, a backup source: write its
-.myrsyncbackup and create its storage directory under $RSYNC_BACKUP_ROOT,
-named after the directory's path. initialise is an alias.
+.myrsyncbackup and create its storage under $RSYNC_BACKUP_ROOT.
+initialise is an alias.
 
 Options:
   -n, --dry-run  Report what would be written and write nothing.

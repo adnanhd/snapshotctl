@@ -5,15 +5,12 @@ show_help() {
 Usage:
   snapshotctl create [-n] [--force-full]
 
-Copy the source into a new snapshot and print its record as list prints
-it. Files unchanged since the newest snapshot are hard links to it. The
-snapshot gets the number after the last one given; snapshots named by
-versions before numbers get theirs first. A parent directory's
-repository, if there is one, is then snapshotted with the same options.
+Copy the source into a new snapshot, files unchanged since the newest
+being hard links to it, and print its record. A backup source in a
+parent directory is then snapshotted too.
 
 Options:
-  -n, --dry-run  Report what would be renamed and copied and write nothing,
-                 here or in a parent repository.
+  -n, --dry-run  Report what would be copied and write nothing.
   --force-full   Copy every file instead of hard-linking unchanged ones.
 HELP
     exit 0

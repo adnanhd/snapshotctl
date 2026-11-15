@@ -50,7 +50,7 @@ usage: snapshotctl [-C <dir>] <command> [<options>]
   diff <id> [<id2>]             print the paths that differ
   check                         print the problems found
 
-  -C <dir> run in <dir>; -n report only, write nothing; -h this help
+  -C <dir> run in <dir>; -n report only, write nothing; -h print this help
 
   snapshotctl init && snapshotctl create
   snapshotctl list --older 30 | snapshotctl delete -n

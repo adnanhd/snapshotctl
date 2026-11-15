@@ -5,13 +5,9 @@ show_help() {
 Usage:
   snapshotctl check
 
-Print one record per problem found in the snapshots: a snapshot that
-cannot be read (unreadable), one holding symbolic links to nothing
-(broken-symlinks and their count), the copy an interrupted create left
-(incomplete), what an interrupted delete left (partly-deleted), a
-directory in data/ that is not a snapshot (unknown), and a latest link
-that is missing or broken. The status is 1 when one is unreadable,
-incomplete, partly-deleted or a broken latest.
+Print one record per problem: an unreadable snapshot, broken symbolic
+links, what an interrupted create or delete left, a missing or broken
+latest link. Exits with status 1 on all but the links.
 HELP
     exit 0
 }
