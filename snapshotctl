@@ -40,9 +40,9 @@ usage() {
 usage: snapshotctl [-C <dir>] <command> [<options>]
 
   init [-n] [<path>]            make a directory a backup source
-  create [-n]                   copy the source into a new snapshot
+  create [-n] [-m <text>]       copy the source into a new snapshot
   status                        print the source and its storage
-  list [--older N] [--newer N] [--first N] [--last N]
+  list [--human-readable] [--older N] [--newer N] [--first N] [--last N]
                                 print each snapshot: number, date, size
   delete [-n] [<id>...]         delete the snapshots named or piped in
   restore [-n] [--to <dir>] ... <id> [<path>...]
@@ -152,16 +152,24 @@ remove_tree() {
 }
 
 # with_sizes: every entry "number<TAB>date<TAB>name" read on stdin as the
-# record "number<TAB>date<TAB>size", the size in bytes of the snapshot
+# record "number<TAB>date<TAB>size<TAB>files<TAB>own<TAB>comment": the size
+# in bytes of the snapshot, its number of files, the bytes of its files no
+# other snapshot shares (what deleting it frees), and its comment; with
+# HUMAN=true in the environment the two sizes in K, M, G
 with_sizes() {
-    local entry
-    local -a entries dirs=()
+    local entry name dir size counts note
+    local -a entries
     mapfile -t entries
     [ ${#entries[@]} -gt 0 ] || return 0
     for entry in "${entries[@]}"; do
-        dirs+=("$BACKUP_DIR/data/${entry##*$'\t'}")
-    done
-    paste <(printf '%s\n' "${entries[@]}" | cut -f1,2) <(du -s -l -b "${dirs[@]}" | cut -f1)
+        name=${entry##*$'\t'}
+        dir="$BACKUP_DIR/data/$name"
+        size=$(du -s -l -b -- "$dir" | cut -f1)
+        counts=$(find "$dir" -type f -printf '%n %s\n' | LC_ALL=C awk '{ f++; if ($1 == 1) o += $2 } END { printf "%d\t%d\n", f, o }')
+        note=""
+        [ ! -f "$BACKUP_DIR/comments/$name" ] || note=$(escaped "$(cat -- "$BACKUP_DIR/comments/$name")")
+        printf '%s\t%s\t%s\t%s\n' "$(cut -f1,2 <<<"$entry")" "$size" "$counts" "$note"
+    done | LC_ALL=C awk -F '\t' -v OFS='\t' "$AWK_HUMAN"'{ $3 = size($3); $5 = size($5); print }'
 }
 
 while [ $# -gt 0 ]; do

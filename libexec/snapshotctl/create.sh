@@ -3,30 +3,39 @@
 show_help() {
     cat <<'HELP'
 Usage:
-  snapshotctl create [-n] [--force-full]
+  snapshotctl create [-n] [-m <text>] [--force-full]
 
 Copy the source into a new snapshot, files unchanged since the newest
 being hard links to it, and print its record. A backup source in a
 parent directory is then snapshotted too.
 
 Options:
-  -n, --dry-run  Only list, on standard error, what would be copied.
-  --force-full   Copy every file instead of hard-linking unchanged ones.
+  -n, --dry-run         List on standard error what would be copied.
+  -m, --message <text>  Keep <text> with the snapshot as its comment.
+  --force-full          Copy every file instead of hard-linking unchanged ones.
 HELP
     exit 0
 }
 
 run() {
-    local DRY_RUN=false FORCE_FULL=false arg data name status=0 parent=0
-    local -a link_dest=()
-    for arg in "$@"; do
-        case "$arg" in
+    local DRY_RUN=false FORCE_FULL=false data name status=0 parent=0
+    local -a link_dest=() args=("$@")
+    MESSAGE=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
+            -m|--message)
+                [ $# -gt 1 ] || die "$1 needs a text." $EXIT_INVALID_ARGS
+                MESSAGE="$2"
+                shift
+                ;;
             --force-full) FORCE_FULL=true ;;
             -h|--help) show_help ;;
-            *) die "create: unknown argument '$arg'" $EXIT_INVALID_ARGS ;;
+            *) die "create: unknown argument '$1'" $EXIT_INVALID_ARGS ;;
         esac
+        shift
     done
+    set -- "${args[@]}"
     enter_repo SOURCE_DIR BACKUP_DIR
     data="$BACKUP_DIR/data"
     build_exclude_params rsync
@@ -95,6 +104,10 @@ keep_snapshot() {
     mv -T -- "$data/.partial-$1" "$data/$1"
     ln -sfn "$data/$1" "$data/latest"
     record_excludes "$1"
+    if [ -n "$MESSAGE" ]; then
+        mkdir -p "$BACKUP_DIR/comments"
+        printf '%s' "$MESSAGE" >"$BACKUP_DIR/comments/$1"
+    fi
     say "created snapshot $NUMBER of $REPO_ROOT"
     snapshot_entries | NAME="$1" awk -F '\t' '$3 == ENVIRON["NAME"]' | with_sizes
 }
