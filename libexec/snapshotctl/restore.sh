@@ -6,7 +6,7 @@ Usage:
   snapshotctl restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
 
 Copy snapshot <id>, or the given paths in it, back into the source, but
-no .myrsyncbackup file.
+no .snapshotctl file.
 
 Options:
   -n, --dry-run    Report what would be copied and write nothing.
@@ -43,9 +43,9 @@ run() {
         shift
     done
     [ -n "$id" ] || die "restore needs a snapshot id." $EXIT_INVALID_ARGS
-    # the configuration files stay as they are, so that a restore never turns
-    # the source back to the settings it had when the snapshot was made
-    options=(--exclude="$CONFIG" "${options[@]}")
+    # the configuration and ignore files stay as they are, so that a restore
+    # never turns the source back to the settings it had when the snapshot was made
+    options=(--exclude="$CONFIG" --exclude="$IGNORE" "${options[@]}")
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "$id"
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
@@ -77,7 +77,7 @@ run() {
 }
 
 # protect_excluded: keep rsync --delete off the paths left out of the
-# snapshot, as create recorded them, and off those EXCLUDES leaves out now,
+# snapshot, as create recorded them, and off those the ignore file leaves out now,
 # with what is in them; a protect rule, unlike an exclude, still restores
 # what the snapshot holds
 protect_excluded() {

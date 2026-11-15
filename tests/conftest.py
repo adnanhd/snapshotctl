@@ -18,8 +18,9 @@ from hypothesis import HealthCheck, settings
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "snapshotctl"
-CONFIG = ".myrsyncbackup"
-CONFIGS = (".myrsyncbackup", ".borgbackup")
+CONFIG = ".snapshotctl"
+IGNORE = ".snapshotctlignore"
+CONFIGS = (".snapshotctl", ".archivectl")
 
 settings.register_profile("tools", deadline=None, suppress_health_check=[HealthCheck.too_slow])
 settings.load_profile("tools")

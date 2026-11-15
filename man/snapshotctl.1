@@ -47,7 +47,7 @@ snapshotctl delete 2 3
 .SH COMMANDS
 .SS "snapshotctl init [\-n] [<path>]"
 .PP
-Make <path>, or the current directory, a backup source: write its .myrsyncbackup and create its storage under \%$RSYNC_BACKUP_ROOT. initialise is an alias.
+Make <path>, or the current directory, a backup source: write its .snapshotctl and create its storage under \%$RSYNC_BACKUP_ROOT. initialise is an alias.
 .PD 0
 .TP 15n
 \fB\-n\fR, \fB\-\-dry\-run\fR
@@ -100,7 +100,7 @@ Report what would be deleted and delete nothing.
 .PD
 .SS "snapshotctl restore [\-n] [\-\-to <dir>] [\-\-delete] [\-\-exclude <pat>] <id> [<path>...]"
 .PP
-Copy snapshot <id>, or the given paths in it, back into the source, but no .myrsyncbackup file.
+Copy snapshot <id>, or the given paths in it, back into the source, but no .snapshotctl file.
 .PD 0
 .TP 17n
 \fB\-n\fR, \fB\-\-dry\-run\fR
@@ -146,7 +146,7 @@ id, or ids given and piped in together.
 .TP
 .B 3
 The
-.I .myrsyncbackup
+.I .snapshotctl
 lacks a variable the command needs.
 .PD
 .PP
@@ -174,9 +174,9 @@ Where the logs go; default
 .IR ~/.local/state .
 .SH FILES
 .TP
-.I .myrsyncbackup
+.I .snapshotctl
 The configuration of a backup source, in its directory; see
-.BR snapshotctl.myrsyncbackup (5).
+.BR snapshotctl (5).
 .TP
 .I $RSYNC_BACKUP_ROOT/<name>/
 The storage of a source: a directory
@@ -202,6 +202,6 @@ is stored in
 .I $XDG_STATE_HOME/snapshotctl/<name>.log
 What every writing command did, readable by you only.
 .SH SEE ALSO
-.BR snapshotctl.myrsyncbackup (5),
+.BR snapshotctl (5),
 .BR rsync (1),
 .BR archivectl (1)

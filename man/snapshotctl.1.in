@@ -59,7 +59,7 @@ id, or ids given and piped in together.
 .TP
 .B 3
 The
-.I .myrsyncbackup
+.I .snapshotctl
 lacks a variable the command needs.
 .PD
 .PP
@@ -87,9 +87,9 @@ Where the logs go; default
 .IR ~/.local/state .
 .SH FILES
 .TP
-.I .myrsyncbackup
+.I .snapshotctl
 The configuration of a backup source, in its directory; see
-.BR snapshotctl.myrsyncbackup (5).
+.BR snapshotctl (5).
 .TP
 .I $RSYNC_BACKUP_ROOT/<name>/
 The storage of a source: a directory
@@ -115,6 +115,6 @@ is stored in
 .I $XDG_STATE_HOME/snapshotctl/<name>.log
 What every writing command did, readable by you only.
 .SH SEE ALSO
-.BR snapshotctl.myrsyncbackup (5),
+.BR snapshotctl (5),
 .BR rsync (1),
 .BR archivectl (1)

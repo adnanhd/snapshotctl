@@ -14,8 +14,8 @@ _snapshotctl_ids() {
 _snapshotctl_paths() {
   local dir
   dir=$(bash -c 'dir=$(realpath -- "$1") || exit 1
-      until [ -f "$dir/.myrsyncbackup" ]; do [ "$dir" != / ] || exit 1; dir=$(dirname "$dir"); done
-      cd "$dir" && source ./.myrsyncbackup >/dev/null 2>&1 || exit 1
+      until [ -f "$dir/.snapshotctl" ]; do [ "$dir" != / ] || exit 1; dir=$(dirname "$dir"); done
+      cd "$dir" && source ./.snapshotctl >/dev/null 2>&1 || exit 1
       for snapshot in "$BACKUP_DIR/data/$2" "$BACKUP_DIR/data/$2"_*; do
           [ ! -d "$snapshot" ] || { printf %s "$snapshot"; exit 0; }
       done

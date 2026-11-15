@@ -18,7 +18,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from conftest import CONFIG, ROOT, TOOL, Sandbox, options_table
+from conftest import CONFIG, IGNORE, ROOT, TOOL, Sandbox, options_table
 
 # a record of list: number, date, size
 RECORD = re.compile(r"([1-9]\d*)\t(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\t(\d+)\t(\d+)\t(\d+)\t(.*)")
@@ -555,8 +555,7 @@ def test_restore_brings_back_what_the_snapshot_holds_whatever_excludes_says_now(
     (sandbox.source / "data/big").mkdir(parents=True)
     (sandbox.source / "data/big/f").write_text("the only copy\n")
     snapshot_id = record_ids(sandbox.run_ok("create").stdout)[0]
-    with open(sandbox.source / CONFIG, "a") as config:
-        config.write("EXCLUDES=(big)\n")
+    (sandbox.source / IGNORE).write_text("big\n")
     shutil.rmtree(sandbox.source / "data")
     sandbox.run_ok("restore", snapshot_id)
     assert (sandbox.source / "data/big/f").read_text() == "the only copy\n"
@@ -564,21 +563,20 @@ def test_restore_brings_back_what_the_snapshot_holds_whatever_excludes_says_now(
 
 def test_restore_delete_spares_what_the_snapshot_left_out(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
-    config = sandbox.source / CONFIG
-    plain = config.read_text()
-    config.write_text(plain + "EXCLUDES=(build)\n")
+    ignore = sandbox.source / IGNORE
+    ignore.write_text("build\n")
     (sandbox.source / "build").mkdir()
     (sandbox.source / "build/x").write_text("built\n")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
-    config.write_text(plain)
+    ignore.unlink()
     sandbox.run_ok("create")
     sandbox.run_ok("restore", "--delete", first)
     assert (sandbox.source / "build/x").exists()
     (sandbox.data().parent / "excludes" / sandbox.snapshot(first).name).unlink()
-    config.write_text(plain + "EXCLUDES=(build)\n")
+    ignore.write_text("build\n")
     sandbox.run_ok("restore", "--delete", first)
     assert (sandbox.source / "build/x").exists()
-    config.write_text(plain)
+    ignore.unlink()
     sandbox.run_ok("restore", "--delete", first)
     assert not (sandbox.source / "build/x").exists()
 
@@ -644,14 +642,13 @@ def test_install_replaces_a_link_and_not_what_it_points_at(tmp_path: Path) -> No
 
 def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
-    config = sandbox.source / CONFIG
-    plain = config.read_text()
+    ignore = sandbox.source / IGNORE
     for name in ("build/a", "tmp/x"):
         (sandbox.source / name).parent.mkdir(exist_ok=True)
         (sandbox.source / name).write_text("old\n")
-    config.write_text(plain + "EXCLUDES=(tmp)\n")
+    ignore.write_text("tmp\n")
     first = record_ids(sandbox.run_ok("create").stdout)[0]
-    config.write_text(plain + "EXCLUDES=(build)\n")
+    ignore.write_text("build\n")
     sandbox.run_ok("create")
     for name in ("build/new", "tmp/new"):
         (sandbox.source / name).write_text("in no snapshot\n")
@@ -767,8 +764,7 @@ def test_restore_delete_follows_no_link_on_the_way_to_a_path(sandbox: Sandbox) -
 def test_restore_delete_follows_no_link_the_newest_snapshot_holds(sandbox: Sandbox) -> None:
     source = sandbox.source
     sandbox.run_ok("initialise")
-    with open(source / CONFIG, "a") as config:
-        config.write("EXCLUDES=(build)\n")
+    (source / IGNORE).write_text("build\n")
     (source / "out").mkdir()
     (source / "out/old.txt").write_text("old\n")
     first = record_ids(sandbox.run_ok("create").stdout)[0]

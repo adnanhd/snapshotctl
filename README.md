@@ -23,7 +23,7 @@ snapshotctl restore --to /tmp/old 4 notes.txt         # one file from snapshot 4
 snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n to delete
 ```
 
-`snapshotctl --help` fits one screen, `snapshotctl <command> --help` covers one command, and `man snapshotctl` and `man 5 snapshotctl.myrsyncbackup` cover the rest.
+`snapshotctl --help` fits one screen, `snapshotctl <command> --help` covers one command, and `man snapshotctl` and `man 5 snapshotctl` cover the rest.
 
 ## License
 
