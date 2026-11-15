@@ -5,7 +5,8 @@ show_help() {
 Usage:
   snapshotctl restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
 
-Copy snapshot <id>, or the given paths in it, back into the source.
+Copy snapshot <id>, or the given paths in it, back into the source, but
+no .myrsyncbackup file.
 
 Options:
   -n, --dry-run    Report what would be copied and write nothing.
@@ -42,6 +43,9 @@ run() {
         shift
     done
     [ -n "$id" ] || die "restore needs a snapshot id." $EXIT_INVALID_ARGS
+    # the configuration files stay as they are, so that a restore never turns
+    # the source back to the settings it had when the snapshot was made
+    options=(--exclude="$CONFIG" "${options[@]}")
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "$id"
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
