@@ -10,7 +10,7 @@ being hard links to it, and print its record. A backup source in a
 parent directory is then snapshotted too.
 
 Options:
-  -n, --dry-run  Report what would be copied and write nothing.
+  -n, --dry-run  Only list, on standard error, what would be copied.
   --force-full   Copy every file instead of hard-linking unchanged ones.
 HELP
     exit 0

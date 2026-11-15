@@ -6,7 +6,8 @@ Usage:
   snapshotctl diff <id> [<id2>]
 
 Print one record per path that differs from snapshot <id> to <id2>, or
-to the live source: the path, then added, removed or modified.
+to the live source: the path, then added, removed or modified. Files are
+compared by content.
 HELP
     exit 0
 }

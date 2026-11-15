@@ -98,7 +98,11 @@ per snapshot, the link
 .I data/latest
 to the newest, and
 .IR sequence ,
-the last number given.
+the last number given, and
+.IR excludes/ ,
+one file per snapshot with the patterns its create left out, which
+.B restore \-\-delete
+leaves alone.
 .I <name>
 is the source's path with its leading
 .B /

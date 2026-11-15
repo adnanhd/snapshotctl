@@ -59,7 +59,7 @@ Copy the source into a new snapshot, files unchanged since the newest being hard
 .PD 0
 .TP 15n
 \fB\-n\fR, \fB\-\-dry\-run\fR
-Report what would be copied and write nothing.
+Only list, on standard error, what would be copied.
 .TP 15n
 \fB\-\-force\-full\fR
 Copy every file instead of hard\-linking unchanged ones.
@@ -111,7 +111,7 @@ Leave out files matching <pat>.
 .PD
 .SS "snapshotctl diff <id> [<id2>]"
 .PP
-Print one record per path that differs from snapshot <id> to <id2>, or to the live source: the path, then added, removed or modified.
+Print one record per path that differs from snapshot <id> to <id2>, or to the live source: the path, then added, removed or modified. Files are compared by content.
 .SS "snapshotctl check"
 .PP
 Print one record per problem: an unreadable snapshot, broken symbolic links, what an interrupted create or delete left, a missing or broken latest link. Exits with status 1 on all but the links.
@@ -179,7 +179,11 @@ per snapshot, the link
 .I data/latest
 to the newest, and
 .IR sequence ,
-the last number given.
+the last number given, and
+.IR excludes/ ,
+one file per snapshot with the patterns its create left out, which
+.B restore \-\-delete
+leaves alone.
 .I <name>
 is the source's path with its leading
 .B /
