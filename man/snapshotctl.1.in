@@ -114,27 +114,6 @@ is stored in
 .TP
 .I $XDG_STATE_HOME/snapshotctl/<name>.log
 What every writing command did, readable by you only.
-.SH COMPATIBILITY
-Snapshots without a number, named
-.I YYYY\-MM\-DD_HH:MM:SS
-by earlier versions, get the next numbers in time order when
-.B create
-or
-.B delete
-first runs;
-.B \-n
-only reports it.
-Storage named the earlier way, with
-.B /
-written
-.BR %2F ,
-is used where it is; storage hlinkctl named, with
-.B /
-written
-.BR ! ,
-is refused by
-.BR init ,
-and sources hlinkctl made keep working.
 .SH SEE ALSO
 .BR snapshotctl.myrsyncbackup (5),
 .BR rsync (1),

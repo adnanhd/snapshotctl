@@ -35,7 +35,6 @@ run() {
         say "$REPO_ROOT has no directory $SOURCE_DIR it can read, so no snapshot is made"
         status=1
     elif [ "$DRY_RUN" = true ]; then
-        number_snapshots
         next_number
         set_link_dest
         say "would create snapshot $NUMBER of $REPO_ROOT"
@@ -49,7 +48,6 @@ run() {
         open_log
         mkdir -p "$data"
         lock_sequence
-        number_snapshots
         next_number
         name="${NUMBER}_$(date '+%Y-%m-%d_%H%M%S')"
         printf '%s\n' "$NUMBER" >"$BACKUP_DIR/sequence"

@@ -3,11 +3,9 @@ backup root and source tree under $TMPDIR."""
 from __future__ import annotations
 
 import hashlib
-import io
 import os
 import shutil
 import subprocess
-import tarfile
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -22,10 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "snapshotctl"
 CONFIG = ".myrsyncbackup"
 CONFIGS = (".myrsyncbackup", ".borgbackup")
-# how versions before numbers named a snapshot
-OLD_NAME_FORMAT = "%Y-%m-%d_%H:%M:%S"
-# hlinkctl as it was before snapshotctl, and the backuplib it used
-OLD_COMMIT, OLD_LIB_COMMIT = "0903d56", "560f5db"
 
 settings.register_profile("tools", deadline=None, suppress_health_check=[HealthCheck.too_slow])
 settings.load_profile("tools")
@@ -56,16 +50,6 @@ def describe(path: Path) -> tuple[str, ...]:
         return (str(path), "dir", oct(status.st_mode))
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     return (str(path), "file", oct(status.st_mode), digest, str(status.st_mtime_ns))
-
-
-def export(repository: Path, commit: str, destination: Path) -> None:
-    """The tree of COMMIT in the git REPOSITORY, written into DESTINATION."""
-    archive = subprocess.run(["git", "archive", "--format=tar", commit], cwd=repository,
-                             capture_output=True, check=False)
-    if archive.returncode != 0:
-        pytest.skip(f"{commit} is not in {repository}: {archive.stderr.decode().strip()}")
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        tar.extractall(destination, filter="data")
 
 
 class Sandbox:
@@ -144,24 +128,17 @@ class Sandbox:
         assert len(found) == 1, f"snapshot {number}: {found}"
         return found[0]
 
-    def fake_snapshot(self, moment: datetime) -> str:
-        """A snapshot of src dated MOMENT, made by hand and named the way versions
-        before numbers named it; data/latest points at the newest."""
-        name = moment.strftime(OLD_NAME_FORMAT)
+    def fake_snapshot(self, moment: datetime, number: int) -> str:
+        """A snapshot of src dated MOMENT, made by hand and named with NUMBER as
+        snapshotctl names one; data/latest points at the newest."""
+        name = f"{number}_{moment.strftime('%Y-%m-%d_%H%M%S')}"
         data = self.data()
         (data / name).mkdir(parents=True)
         (data / name / "a.txt").write_text(name)
-        newest = max(path.name for path in data.iterdir() if not path.is_symlink())
+        newest = max((path.name for path in data.iterdir() if not path.is_symlink()), key=lambda n: int(n.split("_")[0]))
         (data / "latest").unlink(missing_ok=True)
         (data / "latest").symlink_to(data / newest)
         return name
-
-    def old_tool(self) -> Path:
-        """hlinkctl at OLD_COMMIT with its lib at OLD_LIB_COMMIT, exported from git."""
-        old = self.root / "old"
-        export(ROOT, OLD_COMMIT, old)
-        export(ROOT / "lib", OLD_LIB_COMMIT, old / "lib")
-        return old / "hlinkctl"
 
 
 @pytest.fixture

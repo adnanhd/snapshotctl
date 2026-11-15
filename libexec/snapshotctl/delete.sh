@@ -33,17 +33,12 @@ run() {
     enter_repo BACKUP_DIR
     require_snapshot "${IDS[@]}"
     if [ "$DRY_RUN" = true ]; then
-        number_snapshots
         for i in "${NUMBERS[@]}"; do
             say "would delete snapshot $i"
         done
         return 0
     fi
     open_log
-    lock_sequence
-    number_snapshots
-    unlock_sequence
-    require_snapshot "${NUMBERS[@]}"
     data="$BACKUP_DIR/data"
     # A snapshot leaves the listing at once by its rename; what cannot be
     # removed afterwards stays as data/.deleting-NAME, which check reports.

@@ -38,7 +38,7 @@ run() {
         esac
         errors=$((errors + 1))
     done < <(find "$data" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
-        LC_ALL=C awk -v numbered="$NUMBERED" -v unnumbered="$UNNUMBERED" '$0 !~ numbered && $0 !~ unnumbered' | LC_ALL=C sort)
+        LC_ALL=C awk -v numbered="$NUMBERED" '$0 !~ numbered' | LC_ALL=C sort)
     if [ -L "$data/latest" ] && [ ! -d "$data/latest" ]; then
         printf 'latest\tbroken\n'
         errors=$((errors + 1))

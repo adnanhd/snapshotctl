@@ -23,8 +23,6 @@ from conftest import CONFIG, ROOT, TOOL, Sandbox, options_table
 # a record of list: number, date, size
 RECORD = re.compile(r"([1-9]\d*)\t(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\t(\d+)")
 WRITE_VERBS = ["create", "delete", "init", "initialise", "restore"]
-OLD_TOOL = "hlinkctl"
-OLD_NAMES = ["snapshot", "prune", "size", "log"]
 OPTIONS = options_table()
 REPOSITORY_PATHS = {"src": ["a.txt", "plain", "inner/b.txt"], "inner": ["b.txt", "sub"]}
 
@@ -68,11 +66,10 @@ def test_delete_reads_back_what_list_prints(ages: list[tuple[int, int]], filters
     with Sandbox() as box:
         box.run_ok("initialise")
         now = datetime.now(timezone.utc)
-        for days, seconds in ages:
-            box.fake_snapshot(now - timedelta(days=days, seconds=seconds))
-        # snapshots named the old way show the numbers they get, in time order
         oldest_first = sorted(range(len(ages)), key=lambda i: ages[i], reverse=True)
         numbers = {i: str(rank + 1) for rank, i in enumerate(oldest_first)}
+        for i, (days, seconds) in enumerate(ages):
+            box.fake_snapshot(now - timedelta(days=days, seconds=seconds), int(numbers[i]))
         listed = box.run_ok("list", *[str(word) for option in filters.items() for word in option])
         assert listed.stderr == ""
         selected = record_ids(listed.stdout)
@@ -164,16 +161,6 @@ def test_create_in_a_parent_keeps_stdout_to_this_repository(sandbox: Sandbox) ->
     created = sandbox.run_ok("create", cwd=inner)
     assert created.stdout == sandbox.run_ok("list", cwd=inner).stdout
     assert len(record_ids(sandbox.run_ok("list").stdout)) == 1
-
-
-@pytest.mark.parametrize("name", OLD_NAMES)
-def test_old_commands_are_gone(populated: Sandbox, name: str) -> None:
-    before = populated.state()
-    result = populated.run(name)
-    assert (result.returncode, result.stdout) == (2, "")
-    assert result.stderr == f"{TOOL.name}: unknown command '{name}'; see {TOOL.name} --help\n"
-    assert populated.state() == before
-    assert not (ROOT / OLD_TOOL).exists()
 
 
 # A wrong invocation: arguments ({root} the sandbox), standard input, status, and what its one line says.
@@ -401,39 +388,6 @@ def test_a_number_and_a_full_name_name_one_snapshot(sandbox: Sandbox) -> None:
     assert sandbox.run("diff", first).returncode == 1
 
 
-def test_snapshots_named_the_old_way_are_numbered_once_in_time_order(sandbox: Sandbox) -> None:
-    sandbox.run_ok("init")
-    data = sandbox.data()
-    names = ["2026-11-15_00:54:59", "2026-01-02_03:04:05", "2026-06-01_12:00:00"]
-    for name in names:
-        (data / name).mkdir(parents=True)
-        (data / name / "a.txt").write_text(name + "\n")
-    (data / "latest").symlink_to(data / names[0])
-    (data.parent / "excludes").mkdir()
-    (data.parent / "excludes" / names[0]).write_text("build\0")
-    listed = sandbox.run_ok("list").stdout
-    assert [line.split("\t")[:2] for line in listed.splitlines()] == [
-        ["1", "2026-01-02 03:04:05"], ["2", "2026-06-01 12:00:00"], ["3", "2026-11-15 00:54:59"]]
-    before = sandbox.state()
-    assert sandbox.run_ok("check").stdout == ""
-    assert changes(sandbox.run_ok("diff", "1", "3").stdout) == {("a.txt", "modified")}
-    assert sandbox.run_ok("diff", "2", names[2]).stdout == ""
-    sandbox.run_ok("restore", "-n", "1")
-    for args in (["create", "-n"], ["delete", "-n", "2"]):
-        result = sandbox.run_ok(*args)
-        assert len(re.findall(r"would give snapshot \S+ the number", result.stderr)) == 3
-    assert sandbox.state() == before
-    created = sandbox.run_ok("create")
-    assert record_ids(created.stdout) == ["4"] and created.stderr.count("gave snapshot") == 3
-    assert sorted(path.name for path in data.iterdir()) == [
-        "1_2026-01-02_030405", "2_2026-06-01_120000", "3_2026-11-15_005459", f"{sandbox.snapshot('4').name}", "latest"]
-    assert (data.parent / "excludes" / "3_2026-11-15_005459").read_text() == "build\0"
-    assert (data.parent / "sequence").read_text() == "4\n"
-    assert os.readlink(data / "latest") == str(sandbox.snapshot("4"))
-    assert sandbox.run_ok("list").stdout.splitlines()[:3] == listed.splitlines()
-    assert "gave snapshot" not in sandbox.run_ok("delete", "2").stderr
-
-
 def test_delete_removes_read_only_snapshots_and_goes_on_past_a_failure(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
     (sandbox.source / "ro").mkdir()
@@ -513,33 +467,6 @@ def test_check_reports_each_problem(sandbox: Sandbox) -> None:
     assert checked(sandbox) == (1, broken + f"{second}\tunreadable\n{partial}\tincomplete\nlatest\tbroken\n")
 
 
-def test_repositories_made_by_hlinkctl_keep_working(sandbox: Sandbox) -> None:
-    old = sandbox.old_tool()
-    sandbox.run_ok("init", tool=old)
-    sandbox.run_ok("snapshot", tool=old)
-    assert (Path(sandbox.config_value("BACKUP_DIR")) / "logs").is_dir()
-    assert record_ids(sandbox.run_ok("list").stdout) == ["1"]
-    assert sandbox.run_ok("check").stdout == ""
-    assert record_ids(sandbox.run_ok("create").stdout) == ["2"]
-    assert inode(sandbox.snapshot("1") / "a.txt") == inode(sandbox.snapshot("2") / "a.txt")
-    sandbox.run_ok("restore", "--to", str(sandbox.root / "out"), "1", "a.txt")
-    assert (sandbox.root / "out/a.txt").read_text() == "outer\n"
-    assert sandbox.run_ok("diff", "1", "2").stdout == ""
-    sandbox.run_ok("delete", stdin=sandbox.run_ok("list").stdout)
-    assert sandbox.run_ok("list").stdout == ""
-
-
-def test_initialise_refuses_storage_under_the_old_name(sandbox: Sandbox) -> None:
-    sandbox.run_ok("init", tool=sandbox.old_tool())
-    storage = sandbox.config_value("BACKUP_DIR")
-    (sandbox.source / CONFIG).unlink()
-    before = sandbox.state()
-    for flags in (["-n"], []):
-        result = sandbox.run("initialise", *flags)
-        assert result.returncode == 1 and storage in result.stderr
-        assert sandbox.state() == before
-
-
 def storage_names(function: str, paths: list[str]) -> list[str]:
     """What FUNCTION of lib/common.sh makes of every one of PATHS."""
     script = f'source "$0" && for path in "$@"; do {function} "$path"; done'
@@ -551,14 +478,10 @@ def storage_names(function: str, paths: list[str]) -> list[str]:
 @settings(max_examples=100)
 @given(paths=st.lists(st.text(alphabet="/!%_aF2\n\u015f", min_size=1, max_size=300).map(lambda text: "/" + text),
                       min_size=2, max_size=6, unique=True))
-def test_storage_names_are_one_to_one_short_and_never_old_names(paths: list[str]) -> None:
+def test_storage_names_are_one_to_one_and_short(paths: list[str]) -> None:
     names = storage_names("safe_name", paths)
     assert len(set(names)) == len(paths)
     assert not [name for name in names if "/" in name or "\n" in name or len(os.fsencode(name)) > 200]
-    encoded = storage_names("encoded_name", paths)
-    assert all(name not in encoded or encoded.index(name) == i for i, name in enumerate(names))
-    plain = [path for path in paths if "\n" not in path]
-    assert not set(storage_names("safe_name", plain)) & set(storage_names("old_safe_name", plain))
 
 
 def test_storage_names_are_the_path_with_double_underscores(sandbox: Sandbox) -> None:
@@ -566,15 +489,6 @@ def test_storage_names_are_the_path_with_double_underscores(sandbox: Sandbox) ->
         "home__adhd__test", "home__adhd__my_dir", "a__%5Fb", "a%5F__b"]
     sandbox.run_ok("init")
     assert sandbox.config_value("BACKUP_DIR") == str(sandbox.backups / storage_names("safe_name", [str(sandbox.source)])[0])
-
-
-def test_storage_under_the_earlier_encoded_name_is_found(sandbox: Sandbox) -> None:
-    encoded = sandbox.backups / storage_names("encoded_name", [str(sandbox.source)])[0]
-    (encoded / "data").mkdir(parents=True)
-    sandbox.run_ok("init")
-    assert sandbox.config_value("BACKUP_DIR") == str(encoded)
-    assert record_ids(sandbox.run_ok("create").stdout) == ["1"]
-    assert sorted(path.name for path in sandbox.backups.iterdir()) == [encoded.name]
 
 
 def test_storage_goes_under_data_backup_when_data_is_mounted(sandbox: Sandbox) -> None:
@@ -681,8 +595,8 @@ def test_restore_delete_refusal_holds_for_a_name_that_is_not_utf8(sandbox: Sandb
 
 
 def long_directory(root: Path) -> Path:
-    """A directory whose path fits in one file name the old way, a / being one
-    byte, but not percent-encoded, a / being three."""
+    """A directory whose path is longer than one file name may be once its
+    characters are written out as the storage name writes them."""
     directory = root / "w"
     while len(os.fsencode(directory)) < 230:
         directory = directory / "dd"
@@ -692,23 +606,17 @@ def long_directory(root: Path) -> Path:
 
 
 def test_long_paths_keep_their_names_under_name_max(sandbox: Sandbox) -> None:
-    old_repository = long_directory(sandbox.root / "old-made")
-    sandbox.run_ok("init", tool=sandbox.old_tool(), cwd=old_repository)
-    sandbox.run_ok("snapshot", tool=sandbox.old_tool(), cwd=old_repository)
-    sandbox.run_ok("create", cwd=old_repository)
-    assert len(record_ids(sandbox.run_ok("list", cwd=old_repository).stdout)) == 2
-    new_repository = long_directory(sandbox.root / "new-made")
-    sandbox.run_ok("initialise", cwd=new_repository)
-    sandbox.run_ok("create", cwd=new_repository)
+    repository = long_directory(sandbox.root / "made")
+    sandbox.run_ok("initialise", cwd=repository)
+    sandbox.run_ok("create", cwd=repository)
     names = [path.name for path in sandbox.backups.iterdir()]
     names += [path.name for path in (sandbox.home / ".local/state/snapshotctl").iterdir()]
-    assert len(names) == 4 and max(len(os.fsencode(name)) for name in names) <= 255
+    assert len(names) == 2 and max(len(os.fsencode(name)) for name in names) <= 255
 
 
 MAKE_DIRECTORIES = {"BINDIR": "bin", "LIBDIR": f"lib/{TOOL.name}", "BASH_COMPLETIONS_DIR": "share/bash-completion/completions",
                     "FISH_COMPLETIONS_DIR": "share/fish/vendor_completions.d", "ZSH_COMPLETIONS_DIR": "share/zsh/site-functions",
-                    "MAN1DIR": "share/man/man1", "MAN5DIR": "share/man/man5", "OLD_FISH_COMPLETIONS_DIR": "old-fish"}
-OLD_PROG, CONFIG_NAME = "hlinkctl", "myrsyncbackup"
+                    "MAN1DIR": "share/man/man1", "MAN5DIR": "share/man/man5"}
 
 
 def make(target: str, prefix: Path, **overrides: str) -> subprocess.CompletedProcess[str]:
@@ -732,24 +640,6 @@ def test_install_replaces_a_link_and_not_what_it_points_at(tmp_path: Path) -> No
     assert not installed.is_symlink() and checkout.read_bytes() == TOOL.read_bytes()
     result = subprocess.run([str(installed), "list"], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 1 and f"no {CONFIG}" in result.stderr
-
-
-def test_list_old_shows_what_uninstall_old_removes(tmp_path: Path) -> None:
-    prefix = tmp_path / "prefix"
-    assert make("install", prefix).returncode == 0
-    installed = sorted(path for path in prefix.rglob("*") if not path.is_dir())
-    old = [prefix / "bin" / OLD_PROG, prefix / "lib" / OLD_PROG, prefix / "libexec" / OLD_PROG,
-           prefix / "old-fish" / f"{OLD_PROG}.fish", prefix / f"share/man/man1/{OLD_PROG}.1",
-           prefix / f"share/man/man5/{OLD_PROG}.{CONFIG_NAME}.5"]
-    for path in old:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("old\n")
-    dangling = prefix / "share/bash-completion/completions" / OLD_PROG
-    dangling.symlink_to(tmp_path / "gone")
-    assert sorted(make("list-old", prefix).stdout.splitlines()) == sorted(map(str, old + [dangling]))
-    assert make("uninstall-old", prefix).returncode == 0
-    assert make("list-old", prefix).stdout == ""
-    assert sorted(path for path in prefix.rglob("*") if not path.is_dir()) == installed
 
 
 def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
@@ -990,12 +880,12 @@ def fish_completion(box: Sandbox, line: str) -> list[str]:
 
 
 def completion_sandbox(box: Sandbox) -> str:
-    """src initialised with one snapshot and one named the old way, src/ holding
-    files and the directories plain, inner and fresh, the tool on PATH; the
-    number of the snapshot create made"""
+    """src initialised with one snapshot create made and a second, number 2,
+    made by hand, src/ holding files and the directories plain, inner and
+    fresh, the tool on PATH; the number of the snapshot create made"""
     box.run_ok("init")
     first = record_ids(box.run_ok("create").stdout)[0]
-    (box.data() / "2026-01-01_12:00:00").mkdir()
+    (box.data() / "2_2026-01-01_120000").mkdir()
     box.env["PATH"] = f"{ROOT}:{box.env['PATH']}"
     return first
 

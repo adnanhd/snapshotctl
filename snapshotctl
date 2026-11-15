@@ -61,28 +61,20 @@ EOF
 }
 
 # A snapshot is the directory data/N_YYYY-MM-DD_HHMMSS of BACKUP_DIR, N its
-# number; versions before numbers named it YYYY-MM-DD_HH:MM:SS. A hidden
-# directory there is a snapshot being written or deleted.
+# number. A hidden directory there is a snapshot being written or deleted.
 NUMBERED='^[1-9][0-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]$'
-UNNUMBERED='^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$'
 
 # snapshot_entries: "number<TAB>date<TAB>name" of every snapshot, by
-# number, the date YYYY-MM-DD HH:MM:SS; one not numbered yet shows the
-# number number_snapshots gives it, the next after the last given, in time order
+# number, the date YYYY-MM-DD HH:MM:SS
 snapshot_entries() {
-    local last
     [ -d "$BACKUP_DIR/data" ] || return 0
-    last=$(last_number)
     find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
-        LC_ALL=C awk -v OFS='\t' -v last="$last" -v numbered="$NUMBERED" -v unnumbered="$UNNUMBERED" '
+        LC_ALL=C awk -v OFS='\t' -v numbered="$NUMBERED" '
             $0 ~ numbered {
                 n = substr($0, 1, index($0, "_") - 1) + 0
                 d = substr($0, length(n) + 2)
-                if (n > last) last = n
                 print n, substr(d, 1, 10) " " substr(d, 12, 2) ":" substr(d, 14, 2) ":" substr(d, 16, 2), $0
-            }
-            $0 ~ unnumbered { old[++k] = $0 }
-            END { for (i = 1; i <= k; i++) print last + i, substr(old[i], 1, 10) " " substr(old[i], 12), old[i] }' |
+            }' |
         LC_ALL=C sort -t "$(printf '\t')" -k1,1n
 }
 
@@ -116,30 +108,6 @@ lock_sequence() {
 }
 unlock_sequence() {
     exec {SEQUENCE_FD}>&-
-}
-
-# number_snapshots: rename every snapshot not numbered yet to
-# N_YYYY-MM-DD_HHMMSS, N the number snapshot_entries shows for it, its
-# excludes record with it, and keep N in BACKUP_DIR/sequence; with
-# DRY_RUN=true only say what it would rename
-number_snapshots() {
-    local number date name new renamed=false
-    while IFS=$'\t' read -r number date name; do
-        [[ "$name" == *:* ]] || continue
-        new="${number}_${date:0:10}_${date:11:2}${date:14:2}${date:17:2}"
-        if [ "$DRY_RUN" = true ]; then
-            say "would give snapshot $name the number $number, renaming it $new"
-            continue
-        fi
-        mv -T -- "$BACKUP_DIR/data/$name" "$BACKUP_DIR/data/$new"
-        if [ -e "$BACKUP_DIR/excludes/$name" ]; then
-            mv -T -- "$BACKUP_DIR/excludes/$name" "$BACKUP_DIR/excludes/$new"
-        fi
-        printf '%s\n' "$number" >"$BACKUP_DIR/sequence"
-        say "gave snapshot $name the number $number, renamed it $new"
-        renamed=true
-    done < <(snapshot_entries)
-    [ "$renamed" = false ] || relink_latest
 }
 
 # require_snapshot ID...: NUMBERS and NAMES, the number and the name of
