@@ -1,6 +1,6 @@
 # snapshotctl
 
-Numbered snapshots of a directory with [rsync](https://rsync.samba.org/), on a local disk: files unchanged since the newest snapshot are hard links to it, so each snapshot is complete and costs only what changed.
+Numbered snapshots of a directory with [rsync](https://rsync.samba.org/), on a local disk: files unchanged since the newest snapshot are hard links to it, so each snapshot is complete and costs only what changed. The shared shell code is the `lib` submodule, [backuplib](https://github.com/adnanhd/backuplib).
 
 ## Install
 
@@ -11,7 +11,30 @@ make install        # into ~/.local; PREFIX=/usr DESTDIR=pkg for a package
 make test           # pytest and Hypothesis, in scratch directories
 ```
 
-`make install` puts the command, its modules, bash, fish and zsh completions and the manual pages under `PREFIX`.
+`make install` puts the command in `PREFIX/bin`, its modules and `lib/common.sh` in `PREFIX/lib/snapshotctl`, the bash, fish and zsh completions under `PREFIX/share` and the manual pages `snapshotctl(1)` and `snapshotctl(5)`. Run from the checkout, `snapshotctl` uses `libexec/snapshotctl/` and `lib/` next to it.
+
+## Commands
+
+```
+snapshotctl [-C <dir>] <command> [<options>]
+
+init [-n] [<path>]
+create [-n] [-m <text>] [--force-full]
+status
+list [--human-readable] [--older N] [--newer N] [--first N] [--last N]
+delete [-n] [<id>...]
+restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
+diff <id> [<id2>]
+check
+```
+
+`initialise` is an alias of `init`. Snapshots are numbered and a number is never given out again. `list` prints one tab-separated record per snapshot (number, date, size, files, the size deleting it frees, comment), and `delete` takes ids as arguments or reads them from stdin. `create` copies into a hidden `data/.partial-*` directory first, hard-links unchanged files to `data/latest` unless `--force-full`, and then also snapshots the nearest source in a parent directory. `check` prints one record per problem found. Without a command, `snapshotctl` prints the status of the source here and the help. `-n` reports and writes nothing.
+
+## Configuration
+
+`init` writes `.snapshotctl` into the source, a bash file the other commands source from the nearest directory at or above the current one: `SOURCE_DIR` and `BACKUP_DIR`, which is `$RSYNC_BACKUP_ROOT/<path as a name>` and holds the snapshots in `data/`. `RSYNC_BACKUP_ROOT` defaults to `/data/backup/rsync` when `/data` is a mount point, else `~/.rsync_backups`.
+
+`.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line; without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to `~/.local/state/snapshotctl/`.
 
 ## Examples
 
@@ -23,7 +46,15 @@ snapshotctl restore --to /tmp/old 4 notes.txt         # one file from snapshot 4
 snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n to delete
 ```
 
-`snapshotctl --help` fits one screen, `snapshotctl <command> --help` covers one command, and `man snapshotctl` and `man 5 snapshotctl` cover the rest.
+`snapshotctl --help` fits one screen, `snapshotctl <command> --help` covers one command, and `man snapshotctl` and `man 5 snapshotctl` cover the rest. `scripts/gen-docs.py` writes `man/snapshotctl.1` from the source and `man/snapshotctl.1.in`; the completions and `man/snapshotctl.5` are written by hand.
+
+## Tests
+
+`make test` runs `python3 -m pytest tests`: every run gets its own `HOME`, state, backup root and source tree under `$TMPDIR`. The tests check that `delete` reads back what `list` prints, that `-n` writes nothing, that stdout carries records only, that numbers are given once, and that the help and completions match the code.
+
+## On this machine
+
+The checkout is `~/src/personal/hlinkctl`, installed with `make install` into `~/.local`. No systemd unit or timer runs it.
 
 ## License
 
