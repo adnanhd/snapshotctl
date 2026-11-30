@@ -54,7 +54,7 @@ snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n t
 
 ## On this machine
 
-The checkout is `~/src/personal/hlinkctl`, installed with `make install` into `~/.local`. No systemd unit or timer runs it.
+The checkout is `~/src/misc/backup/hlinkctl`, installed with `make install` into `~/.local`. No systemd unit or timer runs it.
 
 ## License
 
