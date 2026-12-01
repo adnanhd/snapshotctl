@@ -34,7 +34,7 @@ check
 
 `init` writes `.snapshotctl` into the source, a bash file the other commands source from the nearest directory at or above the current one: `SOURCE_DIR` and `BACKUP_DIR`, which is `$RSYNC_BACKUP_ROOT/<path as a name>` and holds the snapshots in `data/`. `RSYNC_BACKUP_ROOT` defaults to `/data/backup/rsync` when `/data` is a mount point, else `~/.rsync_backups`.
 
-`.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line; without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to `~/.local/state/snapshotctl/`.
+`.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line, a `!` line letting back in what an earlier line left out (`*`, `!*/`, `!*.org` keep only the `.org` files); without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to `~/.local/state/snapshotctl/`.
 
 ## Examples
 

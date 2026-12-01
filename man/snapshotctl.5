@@ -68,7 +68,11 @@ is skipped; a name with no
 .B /
 matches at any depth; a pattern with a
 .B /
-at the start or inside matches from the source's top.
+at the start or inside matches from the source's top; a line starting with
+.B !
+lets back in what an earlier line left out, though not from a directory
+left out, and with such a line a directory that holds nothing let back in
+is left out too.
 Without the file the patterns are
 .BR .cache ,
 .B tmp
@@ -78,7 +82,9 @@ and
 records them with the snapshot, and
 .B restore \-\-delete
 deletes nothing they match, today's or the recorded ones, nor anything
-in a directory they match.
+in a directory they match; a
+.B !
+line does not narrow this.
 .B restore
 itself does not apply them: it brings back what the snapshot holds, and
 leaves both files as they are.
@@ -95,6 +101,14 @@ BACKUP_DIR=/data/backup/rsync/home__user__papers
 node_modules
 *.log
 /build/
+.EE
+.PP
+.EX
+# .snapshotctlignore that keeps the .org files out of dot directories
+*
+!*/
+!*.org
+\&.*
 .EE
 .SH SEE ALSO
 .BR snapshotctl (1),

@@ -1102,3 +1102,24 @@ def test_create_if_changed_then_list_except_last_into_delete_keeps_a_ring(keep: 
             assert box.run_ok("diff", made[-1]).stdout == ""
         assert len(made) == 1 + sum(steps[1:])
         assert box.run_ok("check").stdout == ""
+
+
+def test_an_ignore_file_with_negations_keeps_only_what_it_lets_back_in(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    (sandbox.source / IGNORE).write_text("*\n!*/\n!*.txt\n.*\n")
+    (sandbox.source / "plain/skip.log").write_text("left out\n")
+    (sandbox.source / ".hidden").mkdir()
+    (sandbox.source / ".hidden/x.txt").write_text("let back in, but in a directory left out\n")
+    (sandbox.source / "logs").mkdir()
+    (sandbox.source / "logs/run.log").write_text("left out, and its directory with it\n")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    snapshot = sandbox.snapshot(first)
+    assert sorted(str(path.relative_to(snapshot)) for path in snapshot.rglob("*")) == [
+        "a.txt", "inner", "inner/b.txt", "inner/sub", "inner/sub/c.txt", "plain", "plain/p.txt"]
+    (sandbox.source / "plain/skip.log").write_text("changed, and still left out\n")
+    assert sandbox.run_ok("diff", first).stdout == ""
+    assert sandbox.run_ok("create", "--if-changed").stdout == ""
+    (sandbox.source / "plain/p.txt").unlink()
+    sandbox.run_ok("restore", "--delete", first)
+    assert (sandbox.source / "plain/p.txt").read_text() == "plain\n"
+    assert all((sandbox.source / name).exists() for name in ("plain/skip.log", "logs/run.log", ".hidden/x.txt"))

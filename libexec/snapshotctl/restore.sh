@@ -79,7 +79,8 @@ run() {
 # protect_excluded: keep rsync --delete off the paths left out of the
 # snapshot, as create recorded them, and off those the ignore file leaves out now,
 # with what is in them; a protect rule, unlike an exclude, still restores
-# what the snapshot holds
+# what the snapshot holds. A ! line takes nothing out of the protection,
+# so that what an earlier line such as * matches stays protected.
 protect_excluded() {
     local pattern record="$BACKUP_DIR/excludes/${NAMES[0]}"
     local -a patterns=()
@@ -88,6 +89,7 @@ protect_excluded() {
     fi
     build_exclude_params rsync
     for pattern in "${patterns[@]}" "${EXCLUDE_PATTERNS[@]}"; do
+        [[ "$pattern" != '!'* ]] || continue
         options+=(--filter="P $pattern" --filter="P ${pattern%/}/**")
     done
 }
