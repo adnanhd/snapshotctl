@@ -64,7 +64,7 @@ _snapshotctl() {
     fi
     case $cmd in
         init|initialise) opts="-n --dry-run -h --help" ;;
-        create) opts="-n --dry-run -m --message --force-full -h --help" ;;
+        create) opts="-n --dry-run -m --message --force-full --if-changed -h --help" ;;
         status) opts="-h --help" ;;
         list) opts="--human-readable --older --newer --first --last --except-last -h --help" ;;
         delete) opts="-n --dry-run -h --help" ;;

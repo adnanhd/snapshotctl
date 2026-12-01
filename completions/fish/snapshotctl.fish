@@ -71,6 +71,7 @@ complete -c snapshotctl -n '__fish_seen_subcommand_from init initialise' -s n -l
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -s n -l dry-run -d 'Report what would be renamed and copied and write nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -s m -l message -x -d 'Keep <text> with the snapshot as its comment.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -l force-full -d 'Copy every file instead of hard-linking unchanged ones.'
+complete -c snapshotctl -n '__fish_seen_subcommand_from create' -l if-changed -d 'Make none when nothing changed since the newest.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l human-readable -d 'Sizes in K, M, G, T instead of bytes.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l older -x -d 'Only the snapshots older than N days.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l newer -x -d 'Only the snapshots newer than N days.'

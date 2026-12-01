@@ -43,6 +43,7 @@ snapshotctl restore \-\-to /tmp/old 4 notes.txt
 snapshotctl list \-\-older 30 | snapshotctl delete \-n
 snapshotctl list \-\-older 30 | snapshotctl delete
 snapshotctl delete 2 3
+snapshotctl create \-\-if\-changed
 snapshotctl list \-\-except\-last 20 | snapshotctl delete
 .EE
 .SH COMMANDS
@@ -54,7 +55,7 @@ Make <path>, or the current directory, a backup source: write its .snapshotctl a
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Report what would be written and write nothing.
 .PD
-.SS "snapshotctl create [\-n] [\-m <text>] [\-\-force\-full]"
+.SS "snapshotctl create [\-n] [\-m <text>] [\-\-force\-full] [\-\-if\-changed]"
 .PP
 Copy the source into a new snapshot, files unchanged since the newest being hard links to it, and print its record. A backup source in a parent directory is then snapshotted too.
 .PD 0
@@ -67,6 +68,9 @@ Keep <text> with the snapshot as its comment.
 .TP 22n
 \fB\-\-force\-full\fR
 Copy every file instead of hard\-linking unchanged ones.
+.TP 22n
+\fB\-\-if\-changed\fR
+Make none, and write nothing, when no file was added, removed or changed in size or time since the newest.
 .PD
 .SS "snapshotctl status"
 .PP

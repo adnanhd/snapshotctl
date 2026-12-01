@@ -1,9 +1,14 @@
 # snapshotctl create: copy the source into a new snapshot
 
+# rsync's quick check compares whole seconds unless the window is negative:
+# with nanoseconds, a file rewritten at its size within the second of the
+# newest snapshot's copy is a change, not a hard link to the old content
+EXACT_TIMES=--modify-window=-1
+
 show_help() {
     cat <<'HELP'
 Usage:
-  snapshotctl create [-n] [-m <text>] [--force-full]
+  snapshotctl create [-n] [-m <text>] [--force-full] [--if-changed]
 
 Copy the source into a new snapshot, files unchanged since the newest
 being hard links to it, and print its record. A backup source in a
@@ -13,12 +18,14 @@ Options:
   -n, --dry-run         List on standard error what would be copied.
   -m, --message <text>  Keep <text> with the snapshot as its comment.
   --force-full          Copy every file instead of hard-linking unchanged ones.
+  --if-changed          Make none, and write nothing, when no file was added,
+                        removed or changed in size or time since the newest.
 HELP
     exit 0
 }
 
 run() {
-    local DRY_RUN=false FORCE_FULL=false data name status=0 parent=0
+    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0
     local -a link_dest=() args=("$@")
     MESSAGE=""
     while [ $# -gt 0 ]; do
@@ -30,6 +37,7 @@ run() {
                 shift
                 ;;
             --force-full) FORCE_FULL=true ;;
+            --if-changed) IF_CHANGED=true ;;
             -h|--help) show_help ;;
             *) die "create: unknown argument '$1'" $EXIT_INVALID_ARGS ;;
         esac
@@ -43,11 +51,13 @@ run() {
         [ "$DRY_RUN" = true ] || open_log
         say "$REPO_ROOT has no directory $SOURCE_DIR it can read, so no snapshot is made"
         status=1
+    elif [ "$IF_CHANGED" = true ] && unchanged_since_latest; then
+        [ "$DRY_RUN" = false ] || say "nothing changed since the newest snapshot of $REPO_ROOT, so none would be made"
     elif [ "$DRY_RUN" = true ]; then
         next_number
         set_link_dest
         say "would create snapshot $NUMBER of $REPO_ROOT"
-        rsync --dry-run --archive --itemize-changes "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
+        rsync --dry-run --archive "$EXACT_TIMES" --itemize-changes "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$data/$NUMBER" >&2 || status=$?
         case "$status" in 23|24) status=0 ;; esac
     else
@@ -63,7 +73,7 @@ run() {
         mkdir -- "$data/.partial-$name"
         unlock_sequence
         set_link_dest
-        rsync --archive --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
+        rsync --archive "$EXACT_TIMES" --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$data/.partial-$name" || status=$?
         # with status 23 and nothing copied, not even the source could be listed
         if [ "$status" -eq 0 ] || [ "$status" -eq 24 ] ||
@@ -88,6 +98,19 @@ set_link_dest() {
     if [ "$FORCE_FULL" = false ] && [ -d "$BACKUP_DIR/data/latest" ]; then
         link_dest=(--link-dest="$BACKUP_DIR/data/latest")
     fi
+}
+
+# unchanged_since_latest: whether the newest snapshot, data/latest, holds
+# every file of the source with its size and time, and none the source
+# lacks, as rsync's quick check sees them; false when there is none or
+# the comparison fails
+unchanged_since_latest() {
+    local changes
+    [ -d "$BACKUP_DIR/data/latest" ] || return 1
+    changes=$(rsync_records --archive "$EXACT_TIMES" --delete "${EXCLUDE_PARAMS[@]}" \
+        "$SOURCE_DIR/" "$BACKUP_DIR/data/latest/") ||
+        return 1
+    [ -z "$changes" ]
 }
 
 # keep_snapshot NAME STATUS: make the copy rsync finished with STATUS, 0, 23

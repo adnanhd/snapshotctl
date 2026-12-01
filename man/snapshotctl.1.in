@@ -38,6 +38,7 @@ snapshotctl restore \-\-to /tmp/old 4 notes.txt
 snapshotctl list \-\-older 30 | snapshotctl delete \-n
 snapshotctl list \-\-older 30 | snapshotctl delete
 snapshotctl delete 2 3
+snapshotctl create \-\-if\-changed
 snapshotctl list \-\-except\-last 20 | snapshotctl delete
 .EE
 .SH COMMANDS

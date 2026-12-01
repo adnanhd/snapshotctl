@@ -11,6 +11,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1022,6 +1023,53 @@ def test_list_shows_the_files_the_size_only_a_snapshot_holds_and_its_note(sandbo
     assert not list((sandbox.backups.glob("*/comments/*")))
 
 
+def test_create_if_changed_writes_nothing_while_no_file_changed(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    assert record_ids(sandbox.run_ok("create", "--if-changed").stdout) == ["1"]
+    (sandbox.source / ".cache").mkdir()
+    (sandbox.source / ".cache" / "x").write_text("left out\n")
+    before = sandbox.state()
+    quiet = sandbox.run_ok("create", "--if-changed")
+    assert (quiet.stdout, quiet.stderr, sandbox.state()) == ("", "", before)
+    dry_run = sandbox.run_ok("create", "-n", "--if-changed")
+    assert (dry_run.stdout, sandbox.state()) == ("", before) and "nothing changed" in dry_run.stderr
+
+
+# A second's start, as nanoseconds since the epoch, for a.txt's time when snapshot 1 copies it.
+SECOND_NS = 1_700_000_000 * 10**9
+
+
+def rewrite_within_the_second(path: Path) -> None:
+    """Other bytes, as many, and a time later in the second snapshot 1 copied."""
+    path.write_text(path.read_text().upper())
+    os.utime(path, ns=(SECOND_NS + 700_000_000, SECOND_NS + 700_000_000))
+
+
+# A change to the source, given src/.
+CHANGES: dict[str, Callable[[Path], object]] = {
+    "content": lambda source: (source / "a.txt").write_text("other\n"),
+    "time": lambda source: os.utime(source / "a.txt", ns=(0, 0)),
+    "same size in the same second": lambda source: rewrite_within_the_second(source / "a.txt"),
+    "added": lambda source: (source / "plain" / "new.txt").write_text("new\n"),
+    "removed": lambda source: (source / "plain" / "p.txt").unlink(),
+}
+
+
+@pytest.mark.parametrize("change", sorted(CHANGES))
+def test_create_if_changed_snapshots_each_kind_of_change_and_links_the_rest(sandbox: Sandbox, change: str) -> None:
+    sandbox.run_ok("init")
+    os.utime(sandbox.source / "a.txt", ns=(SECOND_NS + 100_000_000, SECOND_NS + 100_000_000))
+    sandbox.run_ok("create")
+    CHANGES[change](sandbox.source)
+    before = sandbox.state()
+    dry_run = sandbox.run_ok("create", "-n", "--if-changed")
+    assert (dry_run.stdout, sandbox.state()) == ("", before) and "would create snapshot 2" in dry_run.stderr
+    assert record_ids(sandbox.run_ok("create", "--if-changed").stdout) == ["2"]
+    assert sandbox.run_ok("create", "--if-changed").stdout == ""
+    assert sandbox.run_ok("diff", "2").stdout == ""
+    assert inode(sandbox.snapshot("1") / "inner/b.txt") == inode(sandbox.snapshot("2") / "inner/b.txt")
+
+
 @settings(max_examples=20)
 @given(count=st.integers(0, 7), keep=st.integers(0, 9))
 def test_list_except_last_into_delete_keeps_the_newest_n(count: int, keep: int) -> None:
@@ -1035,4 +1083,22 @@ def test_list_except_last_into_delete_keeps_the_newest_n(count: int, keep: int) 
         assert box.run_ok("delete", stdin=listed.stdout).stdout == ""
         assert record_ids(box.run_ok("list").stdout) == [str(number) for number in range(max(1, count - keep + 1), count + 1)]
         assert box.run_ok("list", "--except-last", str(keep)).stdout == ""
+        assert box.run_ok("check").stdout == ""
+
+
+@settings(max_examples=15)
+@given(keep=st.integers(1, 4), steps=st.lists(st.booleans(), min_size=1, max_size=8))
+def test_create_if_changed_then_list_except_last_into_delete_keeps_a_ring(keep: int, steps: list[bool]) -> None:
+    """Each step changes a.txt or not, then runs create --if-changed and list --except-last KEEP | delete."""
+    with Sandbox() as box:
+        box.run_ok("init")
+        made: list[str] = []
+        for step, change in enumerate(steps):
+            if change:
+                (box.source / "a.txt").write_text(f"version {step}\n")
+            made += record_ids(box.run_ok("create", "--if-changed").stdout)
+            box.run_ok("delete", stdin=box.run_ok("list", "--except-last", str(keep)).stdout)
+            assert record_ids(box.run_ok("list").stdout) == made[-keep:]
+            assert box.run_ok("diff", made[-1]).stdout == ""
+        assert len(made) == 1 + sum(steps[1:])
         assert box.run_ok("check").stdout == ""
