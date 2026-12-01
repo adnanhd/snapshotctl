@@ -43,6 +43,7 @@ snapshotctl restore \-\-to /tmp/old 4 notes.txt
 snapshotctl list \-\-older 30 | snapshotctl delete \-n
 snapshotctl list \-\-older 30 | snapshotctl delete
 snapshotctl delete 2 3
+snapshotctl list \-\-except\-last 20 | snapshotctl delete
 .EE
 .SH COMMANDS
 .SS "snapshotctl init [\-n] [<path>]"
@@ -70,9 +71,9 @@ Copy every file instead of hard\-linking unchanged ones.
 .SS "snapshotctl status"
 .PP
 Print one record of the backup source here: source, storage, number of snapshots, number and date of the newest, and the bytes the storage takes.
-.SS "snapshotctl list [\-\-human\-readable] [\-\-older N] [\-\-newer N] [\-\-first N] [\-\-last N]"
+.SS "snapshotctl list [\-\-human\-readable] [\-\-older N] [\-\-newer N] [\-\-first N] [\-\-last N] [\-\-except\-last N]"
 .PP
-One record per snapshot, oldest first: number, date, size, files, the size deleting it frees, and its comment. Age options select, then \-\-first, \-\-last.
+One record per snapshot, oldest first: number, date, size, files, the size deleting it frees, and its comment. Age options select, then \-\-first, \-\-last, then \-\-except\-last: list \-\-except\-last N | delete keeps the newest N.
 .PD 0
 .TP 18n
 \fB\-\-human\-readable\fR
@@ -89,6 +90,9 @@ Then only the oldest N.
 .TP 18n
 \fB\-\-last\fR N
 Then only the newest N.
+.TP 18n
+\fB\-\-except\-last\fR N
+Then all but the newest N.
 .PD
 .SS "snapshotctl delete [\-n] [<id>...]"
 .PP

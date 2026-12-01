@@ -55,6 +55,7 @@ usage: snapshotctl [-C <dir>] <command> [<options>]
 
   snapshotctl init && snapshotctl create
   snapshotctl list --older 30 | snapshotctl delete -n
+  snapshotctl list --except-last 20 | snapshotctl delete
 
 snapshotctl <command> --help and man snapshotctl for the details.
 EOF

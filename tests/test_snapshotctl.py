@@ -31,7 +31,7 @@ REPOSITORY_PATHS = {"src": ["a.txt", "plain", "inner/b.txt"], "inner": ["b.txt",
 AGES = st.lists(st.tuples(st.integers(0, 60), st.integers(3600, 82800)), max_size=8, unique=True)
 FILTERS = st.fixed_dictionaries({}, optional={
     "--older": st.integers(0, 61), "--newer": st.integers(0, 61),
-    "--first": st.integers(0, 9), "--last": st.integers(0, 9)})
+    "--first": st.integers(0, 9), "--last": st.integers(0, 9), "--except-last": st.integers(0, 9)})
 
 
 def record_ids(stdout: str) -> list[str]:
@@ -57,6 +57,8 @@ def expected_selection(ages: list[tuple[int, int]], filters: dict[str, int]) -> 
         kept = kept[:filters["--first"]]
     if "--last" in filters:
         kept = kept[max(0, len(kept) - filters["--last"]):] if filters["--last"] else []
+    if "--except-last" in filters:
+        kept = kept[:max(0, len(kept) - filters["--except-last"])]
     return kept
 
 
@@ -175,6 +177,7 @@ WRONG = [
     (["restore", "abc"], None, 1, "no such snapshot: abc"),
     (["list", "--older", "abc"], None, 2, "--older needs a number"),
     (["list", "--first", "-3"], None, 2, "--first needs a number"),
+    (["list", "--except-last", "x"], None, 2, "--except-last needs a number"),
     *[([command, "extra"], None, 2, "'extra'") for command in ("create", "check", "status", "list")],
     (["-C", "{root}/missing", "list"], None, 2, "cannot change into"),
     (["init", "{root}/missing"], None, 2, "is not a directory"),
@@ -1017,3 +1020,19 @@ def test_list_shows_the_files_the_size_only_a_snapshot_holds_and_its_note(sandbo
     assert all(re.fullmatch(r"\d+(\.\d)?[KMGTPE]|\d{1,4}", line.split("\t")[2]) for line in human.splitlines())
     sandbox.run_ok("delete", first.group(1))
     assert not list((sandbox.backups.glob("*/comments/*")))
+
+
+@settings(max_examples=20)
+@given(count=st.integers(0, 7), keep=st.integers(0, 9))
+def test_list_except_last_into_delete_keeps_the_newest_n(count: int, keep: int) -> None:
+    with Sandbox() as box:
+        box.run_ok("init")
+        now = datetime.now(timezone.utc)
+        for number in range(1, count + 1):
+            box.fake_snapshot(now - timedelta(hours=count + 1 - number), number)
+        listed = box.run_ok("list", "--except-last", str(keep))
+        assert record_ids(listed.stdout) == [str(number) for number in range(1, count - keep + 1)]
+        assert box.run_ok("delete", stdin=listed.stdout).stdout == ""
+        assert record_ids(box.run_ok("list").stdout) == [str(number) for number in range(max(1, count - keep + 1), count + 1)]
+        assert box.run_ok("list", "--except-last", str(keep)).stdout == ""
+        assert box.run_ok("check").stdout == ""

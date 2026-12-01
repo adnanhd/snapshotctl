@@ -21,14 +21,14 @@ snapshotctl [-C <dir>] <command> [<options>]
 init [-n] [<path>]
 create [-n] [-m <text>] [--force-full]
 status
-list [--human-readable] [--older N] [--newer N] [--first N] [--last N]
+list [--human-readable] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
 delete [-n] [<id>...]
 restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
 diff <id> [<id2>]
 check
 ```
 
-`initialise` is an alias of `init`. Snapshots are numbered and a number is never given out again. `list` prints one tab-separated record per snapshot (number, date, size, files, the size deleting it frees, comment), and `delete` takes ids as arguments or reads them from stdin. `create` copies into a hidden `data/.partial-*` directory first, hard-links unchanged files to `data/latest` unless `--force-full`, and then also snapshots the nearest source in a parent directory. `check` prints one record per problem found. Without a command, `snapshotctl` prints the status of the source here and the help. `-n` reports and writes nothing.
+`initialise` is an alias of `init`. Snapshots are numbered and a number is never given out again. `list` prints one tab-separated record per snapshot (number, date, size, files, the size deleting it frees, comment), and `delete` takes ids as arguments or reads them from stdin. `create` copies into a hidden `data/.partial-*` directory first, hard-links unchanged files to `data/latest` unless `--force-full`, and then also snapshots the nearest source in a parent directory. `list --except-last N | delete` keeps the newest N snapshots. `check` prints one record per problem found. Without a command, `snapshotctl` prints the status of the source here and the help. `-n` reports and writes nothing.
 
 ## Configuration
 

@@ -17,7 +17,7 @@ function __snapshotctl_args --argument-names want --description 'dir: the direct
         switch $word
             case -C
                 test -z "$command"; and set skip C
-            case --to --exclude --older --newer --first --last
+            case --to --exclude --older --newer --first --last --except-last
                 set skip value
             case '-*'
             case '*'
@@ -76,6 +76,7 @@ complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l older -x -d 'On
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l newer -x -d 'Only the snapshots newer than N days.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l first -x -d 'Then only the oldest N of those.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l last -x -d 'Then only the newest N of those.'
+complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l except-last -x -d 'Then all but the newest N.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from delete' -s n -l dry-run -d 'Report what would be renamed and deleted and change nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -s n -l dry-run -d 'Report what would be copied and write nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -l to -x -a '(__fish_complete_directories (commandline -ct))' -d 'Restore into <dir> instead.'
