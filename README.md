@@ -54,7 +54,7 @@ snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n t
 
 ## On this machine
 
-The checkout is `~/src/misc/backup/hlinkctl`, installed with `make install` into `~/.local`. No systemd unit or timer runs it.
+The checkout is `~/src/misc/backup/snapshotctl`, installed with `make install` into `~/.local`. The user units `org-snapshot.service` and `org-snapshot.timer` run it every 30 seconds on `~/org/mode.d`: the configuration is `~/.config/snapshotctl/org-mode.d/` (`SOURCE_DIR=~/org/mode.d`, an ignore file that keeps the `.org` files out of dot directories), the snapshots are in `~/.rsync_backups/home__adhd__org__mode.d/`, `create --if-changed` runs under a shared `flock` on `/tmp/org-sync-pulled.lock`, and `list --except-last 20 | delete` keeps 20.
 
 ## License
 
