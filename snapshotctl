@@ -41,7 +41,8 @@ usage() {
 usage: snapshotctl [-C <dir>] <command> [<options>]
 
   init [-n] [<path>]            make a directory a backup source
-  create [-n] [-m <text>]       copy the source into a new snapshot
+  create [-n] [-m <text>] [--expires <when>]
+                                copy the source into a new snapshot
   status                        print the source and its storage
   list [--human-readable] [--older N] [--newer N] [--first N] [--last N]
                                 print each snapshot: number, date, size
@@ -56,6 +57,7 @@ usage: snapshotctl [-C <dir>] <command> [<options>]
   snapshotctl init && snapshotctl create
   snapshotctl list --older 30 | snapshotctl delete -n
   snapshotctl list --except-last 20 | snapshotctl delete
+  snapshotctl list --expired | snapshotctl delete
 
 snapshotctl <command> --help and man snapshotctl for the details.
 EOF
