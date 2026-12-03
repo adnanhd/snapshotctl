@@ -3,14 +3,16 @@
 show_help() {
     cat <<'HELP'
 Usage:
-  snapshotctl list [--human-readable] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
+  snapshotctl list [--human-readable] [--expired] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
 
 One record per snapshot, oldest first: number, date, size, files, the size
-deleting it frees, and its comment. Age options select, then --first,
---last, then --except-last: list --except-last N | delete keeps the newest N.
+deleting it frees, and its comment. --expired and the age options select,
+then --first, --last, then --except-last: list --except-last N | delete keeps
+the newest N, and list --expired | delete removes the expired ones.
 
 Options:
   --human-readable  Sizes in K, M, G, T instead of bytes.
+  --expired  Only the snapshots whose create --expires date has passed.
   --older N  Only the snapshots older than N days.
   --newer N  Only the snapshots newer than N days.
   --first N  Then only the oldest N.
@@ -21,7 +23,36 @@ HELP
 }
 
 run() {
+    local -a rest=()
+    SELECT_EXPIRED=false
+    # --expired is snapshotctl's own; the shared parser takes the rest
+    for arg in "$@"; do
+        case "$arg" in
+            --expired) SELECT_EXPIRED=true ;;
+            *) rest+=("$arg") ;;
+        esac
+    done
+    set -- "${rest[@]}"
     parse_select_options "$@"
     enter_repo BACKUP_DIR
-    snapshot_entries | select_records | with_sizes
+    snapshot_entries | select_expired | select_records | with_sizes
+}
+
+# select_expired: with --expired, of the records "number<TAB>date<TAB>name"
+# only those whose BACKUP_DIR/expires/NAME holds a date before today; one
+# made without --expires has no such file and never expires
+select_expired() {
+    local today number date name expires
+    if [ "$SELECT_EXPIRED" = false ]; then
+        cat
+        return
+    fi
+    today=$(date +%F)
+    while IFS=$'\t' read -r number date name; do
+        [ -f "$BACKUP_DIR/expires/$name" ] || continue
+        read -r expires <"$BACKUP_DIR/expires/$name" || continue
+        if [[ "$expires" < "$today" ]]; then
+            printf '%s\t%s\t%s\n' "$number" "$date" "$name"
+        fi
+    done
 }
