@@ -8,7 +8,7 @@ EXACT_TIMES=--modify-window=-1
 show_help() {
     cat <<'HELP'
 Usage:
-  snapshotctl create [-n] [-m <text>] [--force-full] [--if-changed]
+  snapshotctl create [-n] [-m <text>] [--expires <when>] [--force-full] [--if-changed]
 
 Copy the source into a new snapshot, files unchanged since the newest
 being hard links to it, and print its record. A backup source in a
@@ -17,6 +17,10 @@ parent directory is then snapshotted too.
 Options:
   -n, --dry-run         List on standard error what would be copied.
   -m, --message <text>  Keep <text> with the snapshot as its comment.
+  --expires <when>      Mark the snapshot safe to delete after <when>: Nd, N
+                        days from today, or a date YYYY-MM-DD. list --expired
+                        names it once that date has passed; without
+                        --expires a snapshot never expires.
   --force-full          Copy every file instead of hard-linking unchanged ones.
   --if-changed          Make none, and write nothing, when no file was added,
                         removed or changed in size or time since the newest.
@@ -27,13 +31,18 @@ HELP
 run() {
     local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0
     local -a link_dest=() args=("$@")
-    MESSAGE=""
+    MESSAGE="" EXPIRES=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
             -m|--message)
                 [ $# -gt 1 ] || die "$1 needs a text." $EXIT_INVALID_ARGS
                 MESSAGE="$2"
+                shift
+                ;;
+            --expires)
+                [ $# -gt 1 ] || die "$1 needs Nd or a date YYYY-MM-DD." $EXIT_INVALID_ARGS
+                EXPIRES=$(expiry_date "$2") || die "$1 takes Nd or a date YYYY-MM-DD, not '$2'." $EXIT_INVALID_ARGS
                 shift
                 ;;
             --force-full) FORCE_FULL=true ;;
@@ -57,6 +66,7 @@ run() {
         next_number
         set_link_dest
         say "would create snapshot $NUMBER of $REPO_ROOT"
+        [ -z "$EXPIRES" ] || say "it would expire after $EXPIRES"
         rsync --dry-run --archive "$EXACT_TIMES" --itemize-changes "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
             "$SOURCE_DIR/" "$data/$NUMBER" >&2 || status=$?
         case "$status" in 23|24) status=0 ;; esac
@@ -89,6 +99,19 @@ run() {
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"
     return "$parent"
+}
+
+# expiry_date WHEN: the date YYYY-MM-DD that WHEN names, Nd being N days
+# from today; fails for anything else, an impossible date included
+expiry_date() {
+    local date
+    if [[ "$1" =~ ^([0-9]+)d$ ]]; then
+        date -d "+$((10#${BASH_REMATCH[1]})) days" +%F
+    elif [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date=$(date -d "$1" +%F 2>/dev/null) && [ "$date" = "$1" ]; then
+        printf '%s\n' "$1"
+    else
+        return 1
+    fi
 }
 
 # set_link_dest: link_dest, the rsync option that hard-links files
@@ -130,6 +153,10 @@ keep_snapshot() {
     if [ -n "$MESSAGE" ]; then
         mkdir -p "$BACKUP_DIR/comments"
         printf '%s' "$MESSAGE" >"$BACKUP_DIR/comments/$1"
+    fi
+    if [ -n "$EXPIRES" ]; then
+        mkdir -p "$BACKUP_DIR/expires"
+        printf '%s\n' "$EXPIRES" >"$BACKUP_DIR/expires/$1"
     fi
     say "created snapshot $NUMBER of $REPO_ROOT"
     snapshot_entries | NAME="$1" awk -F '\t' '$3 == ENVIRON["NAME"]' | with_sizes

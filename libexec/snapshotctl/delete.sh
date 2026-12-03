@@ -44,7 +44,7 @@ run() {
     # removed afterwards stays as data/.deleting-NAME, which check reports.
     for i in "${!NAMES[@]}"; do
         if mv -T -- "$data/${NAMES[i]}" "$data/.deleting-${NAMES[i]}" && remove_tree "$data/.deleting-${NAMES[i]}"; then
-            rm -f -- "$BACKUP_DIR/excludes/${NAMES[i]}" "$BACKUP_DIR/comments/${NAMES[i]}"
+            rm -f -- "$BACKUP_DIR/excludes/${NAMES[i]}" "$BACKUP_DIR/comments/${NAMES[i]}" "$BACKUP_DIR/expires/${NAMES[i]}"
             say "deleted snapshot ${NUMBERS[i]}"
         else
             failed+=("${NUMBERS[i]}")
