@@ -88,7 +88,8 @@ def test_delete_reads_back_what_list_prints(ages: list[tuple[int, int]], filters
 
 def draw_options(data: st.DataObject, verb: str, box: Sandbox) -> list[str]:
     """-n or --dry-run among a drawn subset of VERB's other options, values filled in."""
-    values = {"--to": str(box.root / "elsewhere"), "--exclude": "*.log", "-m": "a note", "--message": "a note"}
+    values = {"--to": str(box.root / "elsewhere"), "--exclude": "*.log", "-m": "a note", "--message": "a note",
+              "--expires": data.draw(st.sampled_from(["30d", "0d", "2020-01-01", "2030-12-31"]))}
     others = [(name, takes) for name, takes in OPTIONS[verb] if name not in ("-n", "--dry-run")]
     chosen = data.draw(st.lists(st.sampled_from(others), unique=True)) if others else []
     groups = [[name, values[name]] if takes else [name] for name, takes in chosen]
@@ -1123,3 +1124,66 @@ def test_an_ignore_file_with_negations_keeps_only_what_it_lets_back_in(sandbox: 
     sandbox.run_ok("restore", "--delete", first)
     assert (sandbox.source / "plain/p.txt").read_text() == "plain\n"
     assert all((sandbox.source / name).exists() for name in ("plain/skip.log", "logs/run.log", ".hidden/x.txt"))
+
+
+def test_create_expires_records_the_date_and_list_expired_names_only_passed_ones(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    past = record_ids(sandbox.run_ok("create", "--expires", "2020-01-01").stdout)[0]
+    never = record_ids(sandbox.run_ok("create").stdout)[0]
+    future = record_ids(sandbox.run_ok("create", "--expires", "30d").stdout)[0]
+    expires = sandbox.data().parent / "expires"
+    in_30_days = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d")
+    assert (expires / sandbox.snapshot(past).name).read_text() == "2020-01-01\n"
+    assert (expires / sandbox.snapshot(future).name).read_text() == in_30_days + "\n"
+    assert not (expires / sandbox.snapshot(never).name).exists()
+    assert record_ids(sandbox.run_ok("list", "--expired").stdout) == [past]
+    assert record_ids(sandbox.run_ok("list", "--expired", "--last", "5").stdout) == [past]
+
+
+def test_list_expired_into_delete_removes_only_the_expired_and_their_date(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    past = record_ids(sandbox.run_ok("create", "--expires", "2020-01-01").stdout)[0]
+    kept = [record_ids(sandbox.run_ok("create", *args).stdout)[0] for args in ([], ["--expires", "1d"])]
+    name = sandbox.snapshot(past).name
+    before = sandbox.state()
+    dry_run = sandbox.run_ok("delete", "-n", stdin=sandbox.run_ok("list", "--expired").stdout)
+    assert sandbox.state() == before and f"would delete snapshot {past}" in dry_run.stderr
+    sandbox.run_ok("delete", stdin=sandbox.run_ok("list", "--expired").stdout)
+    assert record_ids(sandbox.run_ok("list").stdout) == kept
+    assert not (sandbox.data().parent / "expires" / name).exists()
+    assert sandbox.run_ok("list", "--expired").stdout == ""
+
+
+@pytest.mark.parametrize("when", ["30", "d", "-1d", "2026-02-30", "2026-1-01", "tomorrow", ""])
+def test_create_refuses_a_bad_expiry_and_writes_nothing(sandbox: Sandbox, when: str) -> None:
+    sandbox.run_ok("init")
+    before = sandbox.state()
+    result = sandbox.run("create", "--expires", when)
+    assert (result.returncode, result.stdout) == (2, "") and "--expires" in result.stderr
+    assert sandbox.state() == before
+
+
+def test_create_expires_needs_a_value(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    result = sandbox.run("create", "--expires")
+    assert (result.returncode, result.stdout) == (2, "")
+
+
+def test_create_dry_run_with_expires_writes_nothing(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    before = sandbox.state()
+    result = sandbox.run_ok("create", "-n", "--expires", "2027-06-01")
+    assert (result.stdout, sandbox.state()) == ("", before)
+    assert "would expire after 2027-06-01" in result.stderr
+
+
+@settings(max_examples=30, deadline=None)
+@given(days=st.integers(min_value=0, max_value=4000))
+def test_expiry_in_days_is_that_many_days_from_today(days: int) -> None:
+    with Sandbox() as sandbox:
+        sandbox.run_ok("init")
+        number = record_ids(sandbox.run_ok("create", "--expires", f"{days}d").stdout)[0]
+        written = (sandbox.data().parent / "expires" / sandbox.snapshot(number).name).read_text().strip()
+        expected = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d")
+        assert written == expected
+        assert sandbox.run_ok("list", "--expired").stdout == ""
