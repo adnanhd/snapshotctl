@@ -49,7 +49,7 @@ _snapshotctl() {
         fi
         case $word in
             -C) if [ -z "$cmd" ]; then value=C; fi ;;
-            --to|--exclude|--older|--newer|--first|--last|--except-last|-m|--message) value=1 ;;
+            --to|--exclude|--older|--newer|--first|--last|--except-last|-m|--message|--expires) value=1 ;;
             -*) ;;
             *) if [ -z "$cmd" ]; then cmd=$word; else operands+=("$word"); fi ;;
         esac
@@ -64,9 +64,9 @@ _snapshotctl() {
     fi
     case $cmd in
         init|initialise) opts="-n --dry-run -h --help" ;;
-        create) opts="-n --dry-run -m --message --force-full --if-changed -h --help" ;;
+        create) opts="-n --dry-run -m --message --expires --force-full --if-changed -h --help" ;;
         status) opts="-h --help" ;;
-        list) opts="--human-readable --older --newer --first --last --except-last -h --help" ;;
+        list) opts="--human-readable --expired --older --newer --first --last --except-last -h --help" ;;
         delete) opts="-n --dry-run -h --help" ;;
         restore) opts="-n --dry-run --to --delete --exclude -h --help" ;;
         diff) opts="-h --help" ;;
@@ -74,7 +74,7 @@ _snapshotctl() {
     esac
     case $previous in
         --to) _snapshotctl_dirs; return ;;
-        --exclude|--older|--newer|--first|--last|--except-last|-m|--message) return ;;
+        --exclude|--older|--newer|--first|--last|--except-last|-m|--message|--expires) return ;;
     esac
     if [[ $cur == -* ]]; then
         mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")

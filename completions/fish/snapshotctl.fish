@@ -17,7 +17,7 @@ function __snapshotctl_args --argument-names want --description 'dir: the direct
         switch $word
             case -C
                 test -z "$command"; and set skip C
-            case --to --exclude --older --newer --first --last --except-last
+            case --to --exclude --older --newer --first --last --except-last --expires
                 set skip value
             case '-*'
             case '*'
@@ -70,9 +70,11 @@ complete -c snapshotctl -s h -l help -d 'this help'
 complete -c snapshotctl -n '__fish_seen_subcommand_from init initialise' -s n -l dry-run -d 'Report what would be written and write nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -s n -l dry-run -d 'Report what would be renamed and copied and write nothing.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -s m -l message -x -d 'Keep <text> with the snapshot as its comment.'
+complete -c snapshotctl -n '__fish_seen_subcommand_from create' -l expires -x -d 'Mark the snapshot safe to delete after Nd or YYYY-MM-DD.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -l force-full -d 'Copy every file instead of hard-linking unchanged ones.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from create' -l if-changed -d 'Make none when nothing changed since the newest.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l human-readable -d 'Sizes in K, M, G, T instead of bytes.'
+complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l expired -d 'Only the snapshots whose create --expires date has passed.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l older -x -d 'Only the snapshots older than N days.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l newer -x -d 'Only the snapshots newer than N days.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from list' -l first -x -d 'Then only the oldest N of those.'
