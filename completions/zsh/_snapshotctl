@@ -69,7 +69,8 @@ _snapshotctl() {
             '--first[Then only the oldest N of those.]:N:' \
             '--last[Then only the newest N of those.]:N:' \
             '--except-last[Then all but the newest N.]:N:' \
-            '(-h --help)'{-h,--help}'[Print the help of list.]' ;;
+            '(-h --help)'{-h,--help}'[Print the help of list.]' \
+            '1::kind:(config)' ;;
         (delete) _arguments \
             '(-n --dry-run)'{-n,--dry-run}'[Report what would be renamed and deleted and change nothing.]' \
             '(-h --help)'{-h,--help}'[Print the help of delete.]' \

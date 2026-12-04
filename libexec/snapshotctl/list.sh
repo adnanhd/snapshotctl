@@ -4,11 +4,13 @@ show_help() {
     cat <<'HELP'
 Usage:
   snapshotctl list [--human-readable] [--expired] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
+  snapshotctl list config
 
 One record per snapshot, oldest first: number, date, size, files, the size
 deleting it frees, and its comment. --expired and the age options select,
 then --first, --last, then --except-last: list --except-last N | delete keeps
 the newest N, and list --expired | delete removes the expired ones.
+config prints its directories and where each came from.
 
 Options:
   --human-readable  Sizes in K, M, G, T instead of bytes.
@@ -24,6 +26,14 @@ HELP
 
 run() {
     local -a rest=()
+    if [ "${1:-}" = config ]; then
+        shift
+        reject_options "list config" "$@"
+        tool_dir config record
+        tool_dir data record
+        tool_dir state record
+        return
+    fi
     SELECT_EXPIRED=false
     # --expired is snapshotctl's own; the shared parser takes the rest
     for arg in "$@"; do

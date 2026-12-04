@@ -82,6 +82,7 @@ _snapshotctl() {
     fi
     case $cmd in
         init|initialise) [ ${#operands[@]} -gt 0 ] || _snapshotctl_dirs ;;
+        list) [ ${#operands[@]} -gt 0 ] || mapfile -t COMPREPLY < <(compgen -W "config" -- "$cur") ;;
         delete) _snapshotctl_ids "$cdir" ;;
         diff) [ ${#operands[@]} -ge 2 ] || _snapshotctl_ids "$cdir" ;;
         restore)

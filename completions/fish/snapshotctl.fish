@@ -86,6 +86,7 @@ complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -l to -x -a '(_
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -l delete -d 'Also delete what the snapshot does not hold, if the newest snapshot holds it unchanged.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore' -l exclude -x -d 'Leave out files matching <pat>.'
 complete -c snapshotctl -n '__fish_seen_subcommand_from init initialise; and __snapshotctl_operands_fewer_than 1' -a '(__fish_complete_directories (commandline -ct))'
+complete -c snapshotctl -n '__fish_seen_subcommand_from list; and __snapshotctl_operands_fewer_than 1' -a config -d 'print each directory snapshotctl keeps'
 complete -c snapshotctl -n '__fish_seen_subcommand_from delete' -a '(__snapshotctl_ids)'
 complete -c snapshotctl -n '__fish_seen_subcommand_from diff; and __snapshotctl_operands_fewer_than 2' -a '(__snapshotctl_ids)'
 complete -c snapshotctl -n '__fish_seen_subcommand_from restore; and __snapshotctl_operands_fewer_than 1' -a '(__snapshotctl_ids)'

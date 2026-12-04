@@ -34,7 +34,7 @@ else
 fi
 source "$LIB_DIR/common.sh"
 
-RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync "$HOME/.rsync_backups")}"
+RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync)}"
 
 usage() {
     cat <<'EOF'

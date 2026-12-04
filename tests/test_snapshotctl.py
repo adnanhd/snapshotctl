@@ -496,12 +496,55 @@ def test_storage_names_are_the_path_with_double_underscores(sandbox: Sandbox) ->
     assert sandbox.config_value("BACKUP_DIR") == str(sandbox.backups / storage_names("safe_name", [str(sandbox.source)])[0])
 
 
-def test_storage_goes_under_data_backup_when_data_is_mounted(sandbox: Sandbox) -> None:
+def test_storage_goes_under_the_configured_root_else_the_data_directory(sandbox: Sandbox) -> None:
     del sandbox.env["RSYNC_BACKUP_ROOT"]
-    mounted = subprocess.run(["mountpoint", "-q", "/data"], check=False).returncode == 0
-    root = "/data/backup/rsync" if mounted else str(sandbox.home / ".rsync_backups")
-    result = sandbox.run_ok("init", "-n")
-    assert f"create {root}/{storage_names('safe_name', [str(sandbox.source)])[0]}" in result.stderr
+    name = storage_names("safe_name", [str(sandbox.source)])[0]
+    data = sandbox.home / ".local/share/snapshotctl"
+    assert f"create {data}/{name}" in sandbox.run_ok("init", "-n").stderr
+    config = sandbox.home / ".config/snapshotctl/config"
+    config.parent.mkdir(parents=True)
+    config.write_text(f"RSYNC_BACKUP_ROOT={shlex.quote(str(sandbox.backups))}\n")
+    assert f"create {sandbox.backups}/{name}" in sandbox.run_ok("init", "-n").stderr
+    sandbox.env["RSYNC_BACKUP_ROOT"] = str(sandbox.root / "env")
+    assert f"create {sandbox.root / 'env'}/{name}" in sandbox.run_ok("init", "-n").stderr
+
+
+KINDS = ("config", "data", "state")
+
+
+def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> None:
+    listed = sandbox.run_ok("list", "config", cwd=sandbox.root)
+    assert listed.stdout == "".join(f"{kind}\t{sandbox.env[f'XDG_{key}_HOME']}/snapshotctl\txdg\n"
+                                    for kind, key in zip(KINDS, ("CONFIG", "DATA", "STATE")))
+    for key in ("CONFIG", "DATA", "STATE"):
+        del sandbox.env[f"XDG_{key}_HOME"]
+    sandbox.env["SNAPSHOTCTL_DATA_DIR"] = str(sandbox.root / "d")
+    assert sandbox.run_ok("list", "config").stdout == (
+        f"config\t{sandbox.home}/.config/snapshotctl\tdefault\n"
+        f"data\t{sandbox.root}/d\tenv\n"
+        f"state\t{sandbox.home}/.local/state/snapshotctl\tdefault\n")
+
+
+def test_a_full_run_creates_nothing_under_home(sandbox: Sandbox) -> None:
+    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "RSYNC_BACKUP_ROOT"):
+        del sandbox.env[name]
+    dirs = {kind: sandbox.root / "dirs" / kind for kind in ("cache", *KINDS)}
+    sandbox.env.update({f"SNAPSHOTCTL_{kind.upper()}_DIR": str(path) for kind, path in dirs.items()})
+    inner = sandbox.source / "inner"
+    sandbox.run_ok("init")
+    sandbox.run_ok("init", cwd=inner)
+    first = record_ids(sandbox.run_ok("create", "-m", "one", "--expires", "2000-01-01", cwd=inner).stdout)[0]
+    (sandbox.source / "a.txt").write_text("changed\n")
+    second = record_ids(sandbox.run_ok("create", "--if-changed").stdout)[0]
+    for args in (["list"], ["list", "--expired"], ["status"], ["check"], ["diff", second],
+                 ["restore", "--to", str(sandbox.root / "out"), second], ["restore", second, "a.txt"]):
+        sandbox.run_ok(*args)
+    sandbox.run_ok("delete", stdin=sandbox.run_ok("list", "--expired", cwd=inner).stdout, cwd=inner)
+    assert first not in record_ids(sandbox.run_ok("list", cwd=inner).stdout)
+    assert sandbox.run_ok("list", "config").stdout == "".join(f"{kind}\t{dirs[kind]}\tenv\n" for kind in KINDS)
+    assert Path(sandbox.config_value("BACKUP_DIR")).parent == dirs["data"]
+    assert list(dirs["state"].glob("*.log"))
+    assert list(sandbox.home.iterdir()) == []
 
 
 @pytest.mark.parametrize("name", ["cost$USER", "`touch PWNED`", "$RECYCLE.BIN", "it's \"quoted\""])
@@ -898,8 +941,9 @@ def test_bash_completes_numbers_directories_and_the_paths_in_a_snapshot(sandbox:
              f"diff {first} ": [first, "2"], f"diff {first} 2 ": [], "restore 1 pl": ["plain/"],
              "restore 1 plain/": ["plain/p.txt"], "restore --to /x 1 inner/s": ["inner/sub/"],
              "init ": directories, "init fresh ": [], "-C ": directories, "restore --to ": directories,
-             "list --older ": [], "restore --exclude ": [], "create ": [], "check ": [], "list ": [], "status ": [],
-             f"-C {sandbox.root} restore ": [], f"-C {sandbox.source}/plain restore ": [first, "2"]}
+             "list --older ": [], "restore --exclude ": [], "create ": [], "check ": [], "list ": ["config"],
+             "list config ": [], "status ": [], f"-C {sandbox.root} restore ": [],
+             f"-C {sandbox.source}/plain restore ": [first, "2"]}
     for line, offered in cases.items():
         assert bash_completion(sandbox, f"{TOOL.name} {line}") == sorted(offered), line
 
@@ -911,7 +955,8 @@ def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapsh
     cases = {"restore ": dated, "delete ": dated, f"delete {first} ": dated, f"diff {first} ": dated,
              f"diff {first} 2 ": [], "restore 1 pl": ["plain/"], "init ": directories, "-C ": directories,
              "restore --to ": directories, "list --older ": [], "list --last ": [], "restore --exclude ": [],
-             "create ": [], "check ": [], "list ": [], "status ": [], f"-C {sandbox.source}/plain restore ": dated}
+             "create ": [], "check ": [], "list ": ["config\tprint each directory snapshotctl keeps"],
+             "list config ": [], "status ": [], f"-C {sandbox.source}/plain restore ": dated}
     for line, offered in cases.items():
         assert fish_completion(sandbox, f"{TOOL.name} {line}") == offered, line
 
