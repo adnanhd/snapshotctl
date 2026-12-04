@@ -79,7 +79,7 @@ Copy every file instead of hard\-linking unchanged ones.
 \fB\-\-if\-changed\fR
 Make none, and write nothing, when no file was added, removed or changed in size or time since the newest.
 .PD
-.SS "snapshotctl list [\-\-human\-readable] [\-\-expired] [\-\-surplus] [\-\-older N] [\-\-newer N] [\-\-first N] [\-\-last N] [\-\-except\-last N]"
+.SS "snapshotctl list [\-\-human\-readable] [\-\-expired] [\-\-surplus] [\-\-older N] [\-\-newer N] [\-\-first N] [\-\-last N] [\-\-except\-last N] [\-\-cached]"
 \fBsnapshotctl list config\fR
 .br
 .PP
@@ -109,6 +109,9 @@ Then only the newest N.
 .TP 18n
 \fB\-\-except\-last\fR N
 Then all but the newest N.
+.TP 18n
+\fB\-\-cached\fR
+Only number and date, from the cache.
 .PD
 .SS "snapshotctl delete [\-n] [ID...]"
 .PP
@@ -183,18 +186,16 @@ vanished) keep the snapshot without those files, which rsync names, and
 the status is 0.
 .SH ENVIRONMENT
 .TP
-.BR RSYNC_BACKUP_ROOT ", " SNAPSHOTCTL_CONFIG_DIR ", " _DATA_DIR ", " _STATE_DIR
-The storage root, else as
-.I <config dir>/config
-sets it, else the data dir; the directories, else
-.I $XDG_*_HOME/snapshotctl
-or
-.IR ~/.config ", " ~/.local/share ", " ~/.local/state /snapshotctl.
+.BR RSYNC_BACKUP_ROOT ", " SNAPSHOTCTL_ { CONFIG , DATA , STATE , CACHE }_DIR
+The storage root, else that of
+.IR "<config dir>/config" ,
+else the data dir; the directories, else
+.IR $XDG_*_HOME/snapshotctl .
 .SH FILES
 .PD 0
 .TP
 .I .snapshotctl
-The configuration of a backup source, in its directory; see
+The configuration in a backup source; see
 .BR snapshotctl (5).
 .TP
 .I $RSYNC_BACKUP_ROOT/<name>/
@@ -216,6 +217,11 @@ left out and the others written
 .TP
 .I <state directory>/<name>.log
 What every writing command did, readable by you only.
+.TP
+.I <cache directory>/<name>.tsv
+The numbers and dates
+.B list \-\-cached
+prints.
 .PD
 .SH SEE ALSO
 .BR snapshotctl (5),

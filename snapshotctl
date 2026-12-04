@@ -40,7 +40,8 @@ RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync)}"
 
 # What snapshotctl does, the commands as "group|synopsis|description", the
 # options as "option|description" or, in a command's own words, "verb
-# option|description", and the arguments as "verb|argument|description";
+# option|description", and the arguments as "verb|argument|description|
+# values": the command whose records give the values, dirs, or nothing;
 # help_print, the dispatch below, scripts/gen-docs.py and the tests read them.
 ABOUT="Keeps numbered rsync snapshots of a directory, unchanged files hard-linked."
 COMMANDS=(
@@ -48,7 +49,7 @@ COMMANDS=(
     "Source|status|Print the source and its storage"
     "Source|watch|Print a record when the source changes"
     "Snapshot|create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed]|Copy the source into a new snapshot"
-    "Snapshot|list [--human-readable] [--expired] [--surplus] [--older N] [--newer N] [--first N] [--last N] [--except-last N]|Print each snapshot: number, date, size"
+    "Snapshot|list [--human-readable] [--expired] [--surplus] [--older N] [--newer N] [--first N] [--last N] [--except-last N] [--cached]|Print each snapshot: number, date, size"
     "Snapshot|delete [-n] [ID...]|Delete the snapshots named or piped in"
     "Snapshot|restore [-n] [--to DIR] [--delete] [--exclude PAT] ID [PATH...]|Copy a snapshot, or paths in it, back"
     "Snapshot|diff ID [ID2]|Print the paths that differ"
@@ -71,6 +72,7 @@ OPTIONS=(
     "--first N|Then only the oldest N"
     "--last N|Then only the newest N"
     "--except-last N|Then all but the newest N"
+    "--cached|Only number and date, from the cache, reading no snapshot"
     "--to DIR|Restore into DIR instead"
     "--delete|Also delete what the snapshot lacks, when the newest snapshot holds it unchanged"
     "--exclude PAT|Leave out files matching PAT"
@@ -79,12 +81,12 @@ OPTIONS=(
     "restore -n --dry-run|Report what would be copied and write nothing"
 )
 ARGUMENTS=(
-    "init|[PATH]|The directory, else the current one"
-    "delete|[ID...]|The snapshots, else the ids piped in"
-    "restore|ID|The snapshot to copy back"
-    "restore|[PATH...]|The paths in it to copy, else all of it"
-    "diff|ID|The snapshot to compare"
-    "diff|[ID2]|The other snapshot, else the live source"
+    "init|[PATH]|The directory, else the current one|dirs"
+    "delete|[ID...]|The snapshots, else the ids piped in|list --cached"
+    "restore|ID|The snapshot to copy back|list --cached"
+    "restore|[PATH...]|The paths in it to copy, else all of it|"
+    "diff|ID|The snapshot to compare|list --cached"
+    "diff|[ID2]|The other snapshot, else the live source|list --cached"
 )
 
 usage() {
@@ -112,17 +114,41 @@ source_key() {
 NUMBERED='^[1-9][0-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]$'
 
 # snapshot_entries: "number<TAB>date<TAB>name" of every snapshot, by
-# number, the date YYYY-MM-DD HH:MM:SS
+# number, the date YYYY-MM-DD HH:MM:SS; cache_entries keeps them
 snapshot_entries() {
+    local entries
     [ -d "$BACKUP_DIR/data" ] || return 0
-    find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
+    entries=$(find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
         LC_ALL=C awk -v OFS='\t' -v numbered="$NUMBERED" '
             $0 ~ numbered {
                 n = substr($0, 1, index($0, "_") - 1) + 0
                 d = substr($0, length(n) + 2)
                 print n, substr(d, 1, 10) " " substr(d, 12, 2) ":" substr(d, 14, 2) ":" substr(d, 16, 2), $0
             }' |
-        LC_ALL=C sort -t "$(printf '\t')" -k1,1n
+        LC_ALL=C sort -t "$(printf '\t')" -k1,1n)
+    cache_entries "$entries"
+    [ -z "$entries" ] || printf '%s\n' "$entries"
+}
+
+# cache_file: the file of the cache directory that keeps "number<TAB>date"
+# of each snapshot of BACKUP_DIR, which list --cached prints
+cache_file() {
+    printf '%s/%s.tsv\n' "$(tool_dir cache)" "$(safe_name "$(realpath -ms -- "$BACKUP_DIR")")"
+}
+
+# cache_entries ENTRIES: write the number and date of the snapshot entries
+# ENTRIES to the cache file when they differ from what it holds; a dry run
+# writes nothing
+cache_entries() {
+    local file text tmp
+    [ "${DRY_RUN:-false}" = false ] || return 0
+    file=$(cache_file)
+    text=$(cut -f1,2 <<<"$1")
+    [ "$(cat -- "$file" 2>/dev/null)" != "$text" ] || return 0
+    mkdir -p -- "$(dirname -- "$file")"
+    tmp=$(mktemp -- "$file.XXXXXX")
+    [ -z "$text" ] || printf '%s\n' "$text" >"$tmp"
+    mv -f -- "$tmp" "$file"
 }
 
 # last_number: the last number a snapshot was given, kept in BACKUP_DIR/sequence; 0 before the first

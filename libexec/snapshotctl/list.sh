@@ -14,7 +14,15 @@ run() {
         tool_dir config record
         tool_dir data record
         tool_dir state record
+        tool_dir cache record
         source_keys
+        return
+    fi
+    if [ "${1:-}" = --cached ]; then
+        [ $# -eq 1 ] || die "list --cached takes no other argument." $EXIT_INVALID_ARGS
+        enter_repo BACKUP_DIR
+        # the cache only: no snapshot or storage directory is read
+        [ ! -f "$(cache_file)" ] || cat -- "$(cache_file)"
         return
     fi
     SELECT_EXPIRED=false SELECT_SURPLUS=false
@@ -23,11 +31,12 @@ run() {
         case "$arg" in
             --expired) SELECT_EXPIRED=true ;;
             --surplus) SELECT_SURPLUS=true ;;
+            --cached) die "list --cached takes no other argument." $EXIT_INVALID_ARGS ;;
             *) rest+=("$arg") ;;
         esac
     done
     set -- "${rest[@]}"
-    LIST_WORDS=(config --expired --surplus)
+    LIST_WORDS=(config --expired --surplus --cached)
     parse_select_options "$@"
     enter_repo BACKUP_DIR
     [ "$SELECT_SURPLUS" = false ] || source_key KEEP '^[1-9][0-9]*$'

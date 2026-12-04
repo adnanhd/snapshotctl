@@ -903,6 +903,217 @@ def fish(tool: Tool) -> str:
 
 
 # ---------------------------------------------------------------------------
+# completion scripts from the dispatcher's tables
+
+def table_words(synopsis: str) -> list[str]:
+    """The words of a synopsis, a bracketed group being one word, as help_print splits them."""
+    out, word, depth = [], "", 0
+    for c in synopsis:
+        depth += (c == "[") - (c == "]")
+        if c == " " and depth == 0:
+            out += [word] if word else []
+            word = ""
+        else:
+            word += c
+    return out + ([word] if word else [])
+
+
+@dataclass
+class TableOpt:
+    names: list[str]
+    metavar: str
+    desc: str
+
+
+@dataclass
+class TableCommand:
+    name: str
+    desc: str = ""
+    options: list[TableOpt] = field(default_factory=list)
+    kinds: list[tuple[str, str]] = field(default_factory=list)   # nested command words and their descriptions
+    slots: list[tuple[bool, str]] = field(default_factory=list)  # per operand: whether it repeats, its values
+
+
+class Table:
+    """The commands, options and operands that the dispatcher's COMMANDS
+    ("group|synopsis|description"), OPTIONS ("[verb] names [METAVAR]|
+    description") and ARGUMENTS ("verb|argument|description|values") name.
+    An operand's values are the first fields of the records of a command of
+    the tool, such as list --cached, or dirs, or nothing."""
+
+    def __init__(self, tool: Tool) -> None:
+        self.prog = tool.prog
+        self.options: dict[str, list[TableOpt]] = {}
+        for row in ["-h --help|Show this help"] + bash_array(tool.main, "OPTIONS"):
+            spec, desc = row.split("|")
+            words = spec.split()
+            verb = "" if words[0].startswith("-") else words.pop(0)
+            metavar = " ".join(w for w in words if not w.startswith("-"))
+            self.options.setdefault(verb, []).append(TableOpt([w for w in words if w.startswith("-")], metavar, desc))
+        parsed = {n for o in tool.global_opts for n in o.names}
+        self.globals = [o for o in self.options[""] if set(o.names) & parsed]
+        self.commands: dict[str, TableCommand] = {}
+        for row in bash_array(tool.main, "COMMANDS"):
+            _, synopsis, desc = row.split("|")
+            words = table_words(synopsis)
+            head = [words[0]] + [w for w in words[1:2] if re.fullmatch(r"[a-z][a-z-]*", w)]
+            command = self.commands.setdefault(head[0], TableCommand(head[0]))
+            if len(head) > 1:
+                command.kinds.append((head[1], desc))
+                continue
+            command.desc = desc
+            flags = [w[1:-1].split()[0] for w in words if w.startswith("[-")]
+            command.options = [self.option(head[0], flag) for flag in flags] + [self.options[""][0]]
+        for row in bash_array(tool.main, "ARGUMENTS"):
+            verb, argument, _, values = row.split("|")
+            self.commands[verb].slots.append((argument.rstrip("]").endswith("..."), values))
+        self.aliases = {c.name: c.alias[0] for c in tool.commands if c.alias and c.alias[0] in self.commands}
+
+    def option(self, verb: str, flag: str) -> TableOpt:
+        """The option FLAG of command VERB, in the command's own words when OPTIONS has them."""
+        for o in self.options.get(verb, []) + self.options[""]:
+            if flag in o.names:
+                return o
+        raise SystemExit(f"gen-docs: {self.prog}: the synopsis of {verb} names {flag}, which OPTIONS lacks")
+
+    def names(self) -> list[str]:
+        """Every command and alias."""
+        return [*self.commands, *self.aliases]
+
+    def command(self, name: str) -> TableCommand:
+        return self.commands[self.aliases.get(name, name)]
+
+    def valued(self, metavar: str | None = None) -> list[str]:
+        """Every option name that takes a value, or a value named METAVAR."""
+        return sorted({n for opts in self.options.values() for o in opts
+                       if o.metavar and metavar in (None, o.metavar) for n in o.names})
+
+
+def table_fish_opt(prog: str, o: TableOpt, cond: str) -> str:
+    parts = [f"complete -c {prog} -n {fish_q(cond)}"]
+    parts += [f"-l {n[2:]}" if n.startswith("--") else f"-s {n[1:]}" for n in o.names]
+    if o.metavar == "DIR":
+        parts.append("-x -a '(__fish_complete_directories (commandline -ct))'")
+    elif o.metavar:
+        parts.append("-x")
+    return " ".join(parts + [f"-d {fish_q(o.desc)}"])
+
+
+def table_fish(t: Table) -> str:
+    fn = "__" + re.sub(r"\W", "_", t.prog)
+    before = "not __fish_seen_subcommand_from " + " ".join(t.names())
+    out = [f"# fish completion for {t.prog}", f"# {NOTE}", "",
+           "# The words before the cursor that are no option and no option's value: the command, then its operands",
+           f"function {fn}_words",
+           "    set -l skip 0",
+           "    for word in (commandline -opc)[2..]",
+           "        if test $skip = 1",
+           "            set skip 0",
+           f"        else if contains -- $word {' '.join(t.valued())}",
+           "            set skip 1",
+           "        else if not string match -q -- '-*' $word",
+           "            echo $word",
+           "        end",
+           "    end",
+           "end", "",
+           "# Whether the command is $argv[1] with $argv[2] operands before the cursor, or more with a third argument",
+           f"function {fn}_at",
+           f"    set -l words ({fn}_words)",
+           '    test "$words[1]" = "$argv[1]"; or return 1',
+           "    set -l n (math (count $words) - 1)",
+           "    set -q argv[3]; and test $n -ge $argv[2]; or test $n -eq $argv[2]",
+           "end", "",
+           f"# The first two fields of the records {t.prog} ARGS prints, run in the -C directory of the command line",
+           f"function {fn}_records",
+           "    set -l dir .",
+           "    set -l tokens (commandline -opc)",
+           "    for i in (seq 2 (math (count $tokens) - 1))",
+           "        test \"$tokens[$i]\" = -C; and set dir (string replace -r '^~' -- $HOME $tokens[(math $i + 1)])",
+           "    end",
+           f"    command {t.prog} -C $dir $argv </dev/null 2>/dev/null | cut -f1,2",
+           "end", "",
+           f"complete -c {t.prog} -f"]
+    out += [f"complete -c {t.prog} -n {fish_q(before)} -a {name} -d {fish_q(c.desc)}" for name, c in t.commands.items()]
+    out += [f"complete -c {t.prog} -n {fish_q(before)} -a {alias} -d {fish_q('Same as ' + target)}"
+            for alias, target in t.aliases.items()]
+    out += [table_fish_opt(t.prog, o, before) for o in t.globals]
+    for name in t.names():
+        out += [table_fish_opt(t.prog, o, f"{fn}_at {name} 0 more") for o in t.command(name).options]
+    for name in t.names():
+        c = t.command(name)
+        out += [f"complete -c {t.prog} -n {fish_q(f'{fn}_at {name} 0')} -a {kind} -d {fish_q(desc)}"
+                for kind, desc in c.kinds]
+        for i, (repeats, values) in enumerate(c.slots):
+            source = "__fish_complete_directories (commandline -ct)" if values == "dirs" else f"{fn}_records {values}"
+            if values:
+                cond = f"{fn}_at {name} {i}" + (" more" if repeats else "")
+                out.append(f"complete -c {t.prog} -n {fish_q(cond)} -a {fish_q(f'({source})')}")
+    return "\n".join(out) + "\n"
+
+
+def table_bash(t: Table) -> str:
+    fn = "_" + re.sub(r"\W", "_", t.prog)
+    dirs, valued = t.valued("DIR"), t.valued()
+    others = [n for n in valued if n not in dirs]
+    out = [f"# bash completion for {t.prog}", f"# {NOTE}", "",
+           f"# The directories, the words given, or the first fields of the records {t.prog} ARGS prints in the -C",
+           "# directory of the command line, that begin with cur",
+           f"{fn}_dirs() {{",
+           '    mapfile -t COMPREPLY < <(compgen -d -- "$cur")',
+           "    compopt -o filenames 2>/dev/null",
+           "}",
+           f"{fn}_words() {{",
+           '    mapfile -t COMPREPLY < <(compgen -W "$*" -- "$cur")',
+           "}",
+           f"{fn}_records() {{",
+           f'    mapfile -t COMPREPLY < <(compgen -W "$({t.prog} -C "$dir" "$@" </dev/null 2>/dev/null | cut -f1)" -- "$cur")',
+           "}", "",
+           f"{fn}() {{",
+           '    local line=${COMP_LINE:0:COMP_POINT} cur previous word cmd="" value="" dir=. n',
+           "    local -a words operands=()",
+           "    COMPREPLY=()",
+           '    read -ra words <<<"$line"',
+           '    [[ $line == *[[:space:]] || ${#words[@]} -eq 1 ]] && words+=("")',
+           "    cur=${words[-1]}",
+           "    previous=${words[-2]}",
+           "    # the -C directory, the command, then its operands before cur; option values left out",
+           '    for word in "${words[@]:1:${#words[@]}-2}"; do',
+           '        if [ -n "$value" ]; then',
+           '            [ "$value" != -C ] || dir=${word/#\\~/$HOME}',
+           '            value=""',
+           f'        elif [[ " {" ".join(valued)} " == *" $word "* ]]; then',
+           "            value=$word",
+           "        elif [[ $word != -* ]]; then",
+           '            if [ -z "$cmd" ]; then cmd=$word; else operands+=("$word"); fi',
+           "        fi",
+           "    done",
+           "    n=${#operands[@]}",
+           "    case $previous in"]
+    out += [f"        {'|'.join(dirs)}) {fn}_dirs; return ;;"] if dirs else []
+    out += [f"        {'|'.join(others)}) return ;;"] if others else []
+    out += ["    esac",
+            '    if [ -z "$cmd" ]; then',
+            f"        {fn}_words {' '.join(t.names())} {' '.join(n for o in t.globals for n in o.names)}",
+            "        return",
+            "    fi",
+            "    if [[ $cur == -* ]]; then",
+            "        case $cmd in"]
+    out += [f"            {name}) {fn}_words {' '.join(n for o in t.command(name).options for n in o.names)} ;;"
+            for name in t.names()]
+    out += ["        esac", "        return", "    fi", "    case $cmd in"]
+    for name in t.names():
+        c = t.command(name)
+        tests = [("((n == 0))", f"{fn}_words {' '.join(k for k, _ in c.kinds)}")] if c.kinds else []
+        tests += [(f"((n {'>=' if repeats else '=='} {i}))", f"{fn}_dirs" if values == "dirs" else f"{fn}_records {values}")
+                  for i, (repeats, values) in enumerate(c.slots) if values]
+        if tests:
+            chain = "; el".join(f"if {test}; then {action}" for test, action in tests)
+            out.append(f"        {name}) {chain}; fi ;;")
+    out += ["    esac", "}", "", f"complete -F {fn} {t.prog}", ""]
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
 # hand-written completions: what they offer
 
 def existing(prog: str) -> dict[str, Path]:
@@ -1067,14 +1278,21 @@ def main(argv: list[str]) -> int:
         tool = Tool(prog)
         for m in mismatches(tool):
             print(f"{prog}: {m}")
-        if check:
-            continue
-        write(ROOT / "man" / f"{prog}.1", man_page(tool))
+        # a dispatcher with tables gets its bash and fish completions from them
+        table = Table(tool) if bash_array(tool.main, "COMMANDS") else None
+        written = {ROOT / "man" / f"{prog}.1": man_page(tool)}
         have = existing(prog)
         for shell, gen in (("bash", bash), ("zsh", zsh), ("fish", fish)):
             path = have.get(shell)
-            if path is None or NOTE in path.read_text(encoding="utf-8"):
-                write(path or target(prog, shell), gen(tool))
+            if table is not None and shell != "zsh":
+                written[path or target(prog, shell)] = (table_bash if shell == "bash" else table_fish)(table)
+            elif path is None or NOTE in path.read_text(encoding="utf-8"):
+                written[path or target(prog, shell)] = gen(tool)
+        for path, text in written.items():
+            if not check:
+                write(path, text)
+            elif not path.exists() or path.read_text(encoding="utf-8") != text:
+                print(f"{prog}: {path.relative_to(ROOT)} is not what scripts/gen-docs.py writes")
     return 0
 
 

@@ -6,7 +6,7 @@
 # _snapshotctl_ids: the snapshot numbers of the source of cdir, their dates as descriptions
 _snapshotctl_ids() {
   local -a ids
-  ids=(${(f)"$(snapshotctl -C "$cdir" list </dev/null 2>/dev/null | awk -F '\t' '{ gsub(/:/, "\\:", $2); print $1 ":" $2 }')"})
+  ids=(${(f)"$(snapshotctl -C "$cdir" list --cached </dev/null 2>/dev/null | awk -F '\t' '{ gsub(/:/, "\\:", $2); print $1 ":" $2 }')"})
   _describe -t snapshots 'snapshot' ids
 }
 
@@ -72,6 +72,7 @@ _snapshotctl() {
             '--first[Then only the oldest N of those.]:N:' \
             '--last[Then only the newest N of those.]:N:' \
             '--except-last[Then all but the newest N.]:N:' \
+            '--cached[Only number and date, from the cache, reading no snapshot.]' \
             '(-h --help)'{-h,--help}'[Print the help of list.]' \
             '1::kind:(config)' ;;
         (delete) _arguments \

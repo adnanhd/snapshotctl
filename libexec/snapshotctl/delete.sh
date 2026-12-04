@@ -44,6 +44,8 @@ run() {
         fi
     done
     relink_latest
+    # the cache of the completions loses the deleted snapshots
+    snapshot_entries >/dev/null
     [ ${#failed[@]} -eq 0 ] || die "not deleted in full: ${failed[*]}"
     return "$status"
 }

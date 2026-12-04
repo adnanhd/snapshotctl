@@ -251,6 +251,7 @@ TYPOS = [
     (["--verison"], "unknown option '--verison'; did you mean --version?"),
     (["list", "confg"], "list: unknown argument 'confg'; did you mean config?"),
     (["list", "--expird"], "list: unknown argument '--expird'; did you mean --expired?"),
+    (["list", "--cahced"], "list: unknown argument '--cahced'; did you mean --cached?"),
 ]
 
 
@@ -266,7 +267,7 @@ def test_a_misspelt_key_is_a_configuration_error_naming_the_nearest_key(sandbox:
     config = sandbox.source / CONFIG
     config.write_text(config.read_text() + "KEPE=3\n")
     before = sandbox.state()
-    for args in (["list"], ["list", "config"], ["create"], ["delete", first], ["check"]):
+    for args in (["list"], ["list", "config"], ["list", "--cached"], ["create"], ["delete", first], ["check"]):
         result = sandbox.run(*args)
         assert (result.returncode, result.stdout) == (3, ""), args
         assert result.stderr == f"{TOOL.name}: {config}: unknown key KEPE; did you mean KEEP?\n", args
@@ -612,7 +613,7 @@ def test_storage_goes_under_the_configured_root_else_the_data_directory(sandbox:
     assert f"create {sandbox.root / 'env'}/{name}" in sandbox.run_ok("init", "-n").stderr
 
 
-KINDS = ("config", "data", "state")
+KINDS = ("config", "data", "state", "cache")
 # what list config prints in a source whose .snapshotctl sets none of the keys
 UNSET = "KEEP\t\tunset\nDEBOUNCE\t\tunset\nHOLD_LOCK\t\tunset\n"
 
@@ -620,14 +621,15 @@ UNSET = "KEEP\t\tunset\nDEBOUNCE\t\tunset\nHOLD_LOCK\t\tunset\n"
 def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> None:
     listed = sandbox.run_ok("list", "config", cwd=sandbox.root)
     assert listed.stdout == "".join(f"{kind}\t{sandbox.env[f'XDG_{key}_HOME']}/snapshotctl\txdg\n"
-                                    for kind, key in zip(KINDS, ("CONFIG", "DATA", "STATE")))
-    for key in ("CONFIG", "DATA", "STATE"):
+                                    for kind, key in zip(KINDS, ("CONFIG", "DATA", "STATE", "CACHE")))
+    for key in ("CONFIG", "DATA", "STATE", "CACHE"):
         del sandbox.env[f"XDG_{key}_HOME"]
     sandbox.env["SNAPSHOTCTL_DATA_DIR"] = str(sandbox.root / "d")
     assert sandbox.run_ok("list", "config").stdout == (
         f"config\t{sandbox.home}/.config/snapshotctl\tdefault\n"
         f"data\t{sandbox.root}/d\tenv\n"
-        f"state\t{sandbox.home}/.local/state/snapshotctl\tdefault\n")
+        f"state\t{sandbox.home}/.local/state/snapshotctl\tdefault\n"
+        f"cache\t{sandbox.home}/.cache/snapshotctl\tdefault\n")
     sandbox.run_ok("init")
     assert sandbox.run_ok("list", "config").stdout.endswith(UNSET)
     set_keys(sandbox, KEEP="20", HOLD_LOCK="/run/a lock")
@@ -638,7 +640,7 @@ def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> N
 def test_a_full_run_creates_nothing_under_home(sandbox: Sandbox) -> None:
     for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "RSYNC_BACKUP_ROOT"):
         del sandbox.env[name]
-    dirs = {kind: sandbox.root / "dirs" / kind for kind in ("cache", *KINDS)}
+    dirs = {kind: sandbox.root / "dirs" / kind for kind in KINDS}
     sandbox.env.update({f"SNAPSHOTCTL_{kind.upper()}_DIR": str(path) for kind, path in dirs.items()})
     inner = sandbox.source / "inner"
     sandbox.run_ok("init")
@@ -1038,21 +1040,23 @@ def fish_completion(box: Sandbox, line: str) -> list[str]:
 
 def completion_sandbox(box: Sandbox) -> str:
     """src initialised with one snapshot create made and a second, number 2,
-    made by hand, src/ holding files and the directories plain, inner and
-    fresh, the tool on PATH; the number of the snapshot create made"""
+    made by hand and then listed, which puts it in the cache, src/ holding
+    files and the directories plain, inner and fresh, the tool on PATH; the
+    number of the snapshot create made"""
     box.run_ok("init")
     first = record_ids(box.run_ok("create").stdout)[0]
     (box.data() / "2_2026-01-01_120000").mkdir()
+    box.run_ok("list")
     box.env["PATH"] = f"{ROOT}:{box.env['PATH']}"
     return first
 
 
-def test_bash_completes_numbers_directories_and_the_paths_in_a_snapshot(sandbox: Sandbox) -> None:
+def test_bash_completes_the_cached_numbers_and_directories(sandbox: Sandbox) -> None:
     first = completion_sandbox(sandbox)
     directories = ["fresh", "inner", "plain"]
     cases = {"restore ": [first, "2"], "delete ": [first, "2"], f"delete {first} ": [first, "2"],
-             f"diff {first} ": [first, "2"], f"diff {first} 2 ": [], "restore 1 pl": ["plain/"],
-             "restore 1 plain/": ["plain/p.txt"], "restore --to /x 1 inner/s": ["inner/sub/"],
+             f"diff {first} ": [first, "2"], f"diff {first} 2 ": [], "restore 1 pl": [], "restore 1 plain/": [],
+             "restore --to /x 1 inner/s": [], "lis": ["list"], "--v": ["--version"],
              "init ": directories, "init fresh ": [], "-C ": directories, "restore --to ": directories,
              "list --older ": [], "restore --exclude ": [], "create ": [], "check ": [], "list ": ["config"],
              "list config ": [], "status ": [], "watch ": [], f"-C {sandbox.root} restore ": [],
@@ -1061,12 +1065,14 @@ def test_bash_completes_numbers_directories_and_the_paths_in_a_snapshot(sandbox:
         assert bash_completion(sandbox, f"{TOOL.name} {line}") == sorted(offered), line
 
 
-def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapshot(sandbox: Sandbox) -> None:
+def test_fish_completes_the_cached_numbers_with_dates_and_directories(sandbox: Sandbox) -> None:
     first = completion_sandbox(sandbox)
     dated = sorted([f"{first}\t{record_dates(sandbox)[0]}", "2\t2026-01-01 12:00:00"])
     directories = ["fresh/\tDirectory", "inner/\tDirectory", "plain/\tDirectory"]
     cases = {"restore ": dated, "delete ": dated, f"delete {first} ": dated, f"diff {first} ": dated,
-             f"diff {first} 2 ": [], "restore 1 pl": ["plain/"], "init ": directories, "-C ": directories,
+             f"diff {first} 2 ": [], "restore 1 pl": [], "init ": directories, "-C ": directories,
+             "lis": ["list\tPrint each snapshot: number, date, size"], "list --cac": [
+                 "--cached\tOnly number and date, from the cache, reading no snapshot"],
              "restore --to ": directories, "list --older ": [], "list --last ": [], "restore --exclude ": [],
              "create ": [], "check ": [], "list ": ["config\tPrint the directories and the source keys"],
              "list config ": [], "status ": [], "watch ": [], f"-C {sandbox.source}/plain restore ": dated}
@@ -1076,6 +1082,26 @@ def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapsh
 
 def record_dates(box: Sandbox) -> list[str]:
     return [line.split("\t")[1] for line in box.run_ok("list").stdout.splitlines()]
+
+
+def test_list_cached_and_the_completions_read_the_cache_only_and_offer_nothing_quickly_without_it(
+        sandbox: Sandbox) -> None:
+    first = completion_sandbox(sandbox)
+    cached = f"{first}\t{record_dates(sandbox)[0]}\n2\t2026-01-01 12:00:00\n"
+    data = sandbox.data()
+    data.rename(data.with_name("away"))
+    assert sandbox.run_ok("list", "--cached").stdout == cached
+    assert bash_completion(sandbox, f"{TOOL.name} delete ") == [first, "2"]
+    assert [line.split("\t")[0] for line in fish_completion(sandbox, f"{TOOL.name} delete ")] == [first, "2"]
+    data.with_name("away").rename(data)
+    sandbox.run_ok("delete", "2")
+    assert sandbox.run_ok("list", "--cached").stdout == cached.split("\n")[0] + "\n"
+    shutil.rmtree(sandbox.home / ".cache")
+    for complete in (bash_completion, fish_completion):
+        start = time.monotonic()
+        assert complete(sandbox, f"{TOOL.name} restore ") == []
+        assert time.monotonic() - start < 1
+    assert sandbox.run_ok("list", "--cached").stdout == ""
 
 
 def test_delete_with_a_terminal_on_stdin_waits_for_nothing(sandbox: Sandbox) -> None:
