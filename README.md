@@ -11,7 +11,7 @@ make install        # into ~/.local; PREFIX=/usr DESTDIR=pkg for a package
 make test           # pytest and Hypothesis, in scratch directories
 ```
 
-`make install` puts the command in `PREFIX/bin`, its modules and `lib/common.sh` in `PREFIX/lib/snapshotctl`, the bash, fish and zsh completions under `PREFIX/share` and the manual pages `snapshotctl(1)` and `snapshotctl(5)`. Run from the checkout, `snapshotctl` uses `libexec/snapshotctl/` and `lib/` next to it.
+`make install` puts the command in `PREFIX/bin`, its modules and `lib/common.sh` in `PREFIX/lib/snapshotctl`, the bash, fish and zsh completions under `PREFIX/share`, the manual pages `snapshotctl(1)` and `snapshotctl(5)`, and the systemd user unit `snapshotctl-watch@.service` in `PREFIX/share/systemd/user`. Run from the checkout, `snapshotctl` uses `libexec/snapshotctl/` and `lib/` next to it.
 
 ## Commands
 
@@ -21,20 +21,32 @@ snapshotctl [-C <dir>] <command> [<options>]
 init [-n] [<path>]
 create [-n] [-m <text>] [--force-full] [--if-changed]
 status
-list [--human-readable] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
+watch
+list [--human-readable] [--expired] [--surplus] [--older N] [--newer N] [--first N] [--last N] [--except-last N]
 delete [-n] [<id>...]
 restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
 diff <id> [<id2>]
 check
 ```
 
-`initialise` is an alias of `init`. Snapshots are numbered and a number is never given out again. `list` prints one tab-separated record per snapshot (number, date, size, files, the size deleting it frees, comment), and `delete` takes ids as arguments or reads them from stdin. `create` copies into a hidden `data/.partial-*` directory first, hard-links unchanged files to `data/latest` unless `--force-full`, and then also snapshots the nearest source in a parent directory; with `--if-changed` it makes no snapshot, and writes nothing, when no file was added, removed or changed in size or time since the newest. `list --except-last N | delete` keeps the newest N snapshots. `check` prints one record per problem found. Without a command, `snapshotctl` prints the status of the source here and the help. `-n` reports and writes nothing.
+`initialise` is an alias of `init`. Snapshots are numbered and a number is never given out again. `list` prints one tab-separated record per snapshot (number, date, size, files, the size deleting it frees, comment), and `delete` takes ids as arguments or reads them from stdin. `create` copies into a hidden `data/.partial-*` directory first, hard-links unchanged files to `data/latest` unless `--force-full`, and then also snapshots the nearest source in a parent directory; with `--if-changed` it makes no snapshot, and writes nothing, when no file was added, removed or changed in size or time since the newest. `list --except-last N | delete` keeps the newest N snapshots, and `list --surplus | delete` the newest `KEEP`. `watch` waits for changes to the source, the ones the ignore file leaves out aside, and prints one record each time they settle, `DEBOUNCE` seconds after the last; it writes nothing. `check` prints one record per problem found. Without a command, `snapshotctl` prints the status of the source here and the help. `-n` reports and writes nothing.
 
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file the other commands source from the nearest directory at or above the current one: `SOURCE_DIR` and `BACKUP_DIR`, which is `$RSYNC_BACKUP_ROOT/<path as a name>` and holds the snapshots in `data/`. `RSYNC_BACKUP_ROOT` defaults to the value the file `config` in the config directory sets, else to the data directory. The config, data and state directories are `SNAPSHOTCTL_CONFIG_DIR`, `SNAPSHOTCTL_DATA_DIR` and `SNAPSHOTCTL_STATE_DIR`, else `$XDG_CONFIG_HOME/snapshotctl`, `$XDG_DATA_HOME/snapshotctl` and `$XDG_STATE_HOME/snapshotctl`, else `~/.config/snapshotctl`, `~/.local/share/snapshotctl` and `~/.local/state/snapshotctl`; `snapshotctl list config` prints each with `env`, `xdg` or `default`.
 
+`KEEP`, `DEBOUNCE` and `HOLD_LOCK` there turn on a feature each: `list --surplus` names all but the newest `KEEP` snapshots, `watch` waits `DEBOUNCE` seconds for changes to settle, and `create` reads the source under a shared lock on the file `HOLD_LOCK`, for a writer that locks it while it writes. Unset, none of them does anything; `list config` prints them in a source.
+
 `.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line, a `!` line letting back in what an earlier line left out (`*`, `!*/`, `!*.org` keep only the `.org` files); without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to the state directory.
+
+## Snapshots on change
+
+`snapshotctl-watch@NAME.service` watches the source `$XDG_CONFIG_HOME/snapshotctl/NAME`, a directory holding a `.snapshotctl` whose `SOURCE_DIR` names what to back up. It makes a snapshot at its start and on each record of `watch`, with `create --if-changed`, then runs `list --surplus | delete`:
+
+```bash
+systemctl --user enable --now snapshotctl-watch@notes
+journalctl --user -u snapshotctl-watch@notes
+```
 
 ## Examples
 

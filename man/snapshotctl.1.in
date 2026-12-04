@@ -1,6 +1,6 @@
 .\" Template for snapshotctl.1: scripts/gen-docs.py fills in the marked parts
 .\" from the dispatcher, libexec/snapshotctl/*.sh and lib/*.sh, reading them only.
-.TH SNAPSHOTCTL 1 2026-11-15 "snapshotctl" "User Commands"
+.TH SNAPSHOTCTL 1 2026-12-04 "snapshotctl" "User Commands"
 .SH NAME
 snapshotctl \- numbered rsync snapshots of a directory, unchanged files hard-linked
 .SH SYNOPSIS
@@ -17,9 +17,12 @@ newest one are hard links to it;
 .B diff
 and
 .B restore
-show what the snapshots hold and bring it back; and
+show what the snapshots hold and bring it back;
 .B delete
-removes the snapshots you name.
+removes the snapshots you name; and
+.B watch
+prints a record each time the source's files have changed, for the unit of
+.BR snapshotctl (5).
 A snapshot's id is its number, 1, 2, 3 and so on, never given twice.
 Records go to standard output, one per line with tab-separated fields,
 and messages to standard error.
@@ -31,15 +34,9 @@ Run it in the backed-up directory or below it, or name that with
 .SH EXAMPLES
 .EX
 snapshotctl init && snapshotctl create
-snapshotctl status
-snapshotctl list \-\-last 3
-snapshotctl diff 4
 snapshotctl restore \-\-to /tmp/old 4 notes.txt
 snapshotctl list \-\-older 30 | snapshotctl delete \-n
-snapshotctl list \-\-older 30 | snapshotctl delete
-snapshotctl delete 2 3
-snapshotctl create \-\-if\-changed
-snapshotctl list \-\-except\-last 20 | snapshotctl delete
+snapshotctl list \-\-surplus | snapshotctl delete
 .EE
 .SH COMMANDS
 .\" @generated commands
@@ -62,7 +59,7 @@ id, or ids given and piped in together.
 .B 3
 The
 .I .snapshotctl
-lacks a variable the command needs.
+lacks a variable the command needs or gives a key a wrong value.
 .PD
 .PP
 Any other status is rsync's.
@@ -81,34 +78,32 @@ sets it, else the data dir; the directories, else
 or
 .IR ~/.config ", " ~/.local/share ", " ~/.local/state /snapshotctl.
 .SH FILES
+.PD 0
 .TP
 .I .snapshotctl
 The configuration of a backup source, in its directory; see
 .BR snapshotctl (5).
 .TP
 .I $RSYNC_BACKUP_ROOT/<name>/
-The storage of a source: a directory
+The storage of a source:
 .I data/<N>_<YYYY\-MM\-DD_HHMMSS>
-per snapshot, the link
+per snapshot,
 .I data/latest
-to the newest, and
-.IR sequence ,
-the last number given, and
-.IR excludes/ ,
-one file per snapshot with the patterns its create left out, which
-.B restore \-\-delete
-leaves alone.
+to the newest,
+.I sequence
+with the last number given, and in
+.I excludes/
+the patterns each create left out, for
+.BR "restore \-\-delete" .
 .I <name>
-is the source's path with its leading
+is the path, its first
 .B /
-left out and every other one written
-.BR __ :
-.I /srv/data/test
-is stored in
-.IR srv__data__test .
+left out and the others written
+.BR __ .
 .TP
 .I <state directory>/<name>.log
 What every writing command did, readable by you only.
+.PD
 .SH SEE ALSO
 .BR snapshotctl (5),
 .BR rsync (1),

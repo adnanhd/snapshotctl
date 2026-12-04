@@ -1,12 +1,14 @@
 .\" Written by hand from lib/common.sh (require_config, build_exclude_params)
 .\" and libexec/snapshotctl/*.sh; keep it in step with them.
-.TH SNAPSHOTCTL 5 2026-11-14 "snapshotctl" "File Formats"
+.TH SNAPSHOTCTL 5 2026-12-04 "snapshotctl" "File Formats"
 .SH NAME
-\&.snapshotctl, .snapshotctlignore \- backup source configuration and ignore file for snapshotctl
+\&.snapshotctl, .snapshotctlignore, snapshotctl\-watch@.service \- backup source configuration, ignore file and watch unit for snapshotctl
 .SH SYNOPSIS
 .I <directory>/.snapshotctl
 .br
 .I <directory>/.snapshotctlignore
+.br
+.I snapshotctl\-watch@<name>.service
 .SH DESCRIPTION
 .B snapshotctl init
 writes
@@ -42,10 +44,28 @@ Required by those three;
 .B init
 sets it to
 .BR ./ .
+.TP
+.B KEEP
+How many of the newest snapshots
+.B list \-\-surplus
+leaves out, a whole number from 1; unset, it keeps them all.
+.TP
+.B DEBOUNCE
+The seconds without a change after which
+.B watch
+prints its record; unset or 0, it prints one per change.
+.TP
+.B HOLD_LOCK
+A file, relative to the directory of this one, that
+.B create
+takes a shared lock on, waiting for it, while it reads the source, so
+that it never copies files a writer holding the lock alone has half
+written; the file is made if missing; unset, no lock is taken.
 .PP
 When no directory at or above the current one holds the file, the
-command ends with status 1; a file that leaves a required variable empty
-ends it with status 3.
+command ends with status 1; a file that leaves a required variable empty,
+or gives one of the last three a value it cannot take, ends it with
+status 3.
 .B init
 writes every value quoted for the shell
 .RB ( "printf %q" ),
@@ -88,11 +108,34 @@ line does not narrow this.
 .B restore
 itself does not apply them: it brings back what the snapshot holds, and
 leaves both files as they are.
+.SH WATCH UNIT
+The systemd user unit
+.I snapshotctl\-watch@<name>.service
+snapshots the source whose
+.I .snapshotctl
+is in
+.IR $XDG_CONFIG_HOME/snapshotctl/<name>/ ,
+with
+.B create \-\-if\-changed
+at its start and on each record
+.B watch
+prints, each time followed by
+.BR "list \-\-surplus | delete" .
+It runs at the lowest CPU and disk priority, ends when a step fails, and
+starts again 30 seconds later.
+.PP
+.EX
+systemctl \-\-user enable \-\-now snapshotctl\-watch@notes
+journalctl \-\-user \-u snapshotctl\-watch@notes
+.EE
 .SH EXAMPLES
 .EX
 # Backup repository configuration for /srv/data/papers
 SOURCE_DIR=./
 BACKUP_DIR=/srv/backup/rsync/srv__data__papers
+KEEP=20
+DEBOUNCE=10
+HOLD_LOCK=/tmp/sync.lock
 .EE
 .PP
 .EX
