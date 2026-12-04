@@ -36,31 +36,42 @@ source "$LIB_DIR/common.sh"
 
 RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync)}"
 
+# What snapshotctl does, the commands as "group|synopsis|description" and the
+# options as "option|description"; help_print, the dispatch below,
+# scripts/gen-docs.py and the tests read them.
+ABOUT="Keeps numbered rsync snapshots of a directory, unchanged files hard-linked."
+COMMANDS=(
+    "Source|init [-n] [PATH]|Make a directory a backup source"
+    "Source|status|Print the source and its storage"
+    "Snapshot|create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed]|Copy the source into a new snapshot"
+    "Snapshot|list [--human-readable] [--expired] [--older N] [--newer N] [--first N] [--last N] [--except-last N]|Print each snapshot: number, date, size"
+    "Snapshot|delete [-n] [ID...]|Delete the snapshots named or piped in"
+    "Snapshot|restore [-n] [--to DIR] [--delete] [--exclude PAT] ID [PATH...]|Copy a snapshot, or paths in it, back"
+    "Snapshot|diff ID [ID2]|Print the paths that differ"
+    "Snapshot|check|Print the problems found"
+    "Config|list config|Print each directory snapshotctl keeps"
+)
+OPTIONS=(
+    "-C DIR|Run in DIR"
+    "-n --dry-run|Report what would be written and write nothing"
+    "-m --message TEXT|Keep TEXT with the snapshot as its comment"
+    "--expires WHEN|Mark the snapshot safe to delete after WHEN, Nd or YYYY-MM-DD"
+    "--force-full|Copy every file instead of hard-linking unchanged ones"
+    "--if-changed|Make none when nothing changed since the newest"
+    "--human-readable|Sizes in K, M, G, T instead of bytes"
+    "--expired|Only the snapshots whose create --expires date has passed"
+    "--older N|Only the snapshots older than N days"
+    "--newer N|Only the snapshots newer than N days"
+    "--first N|Then only the oldest N"
+    "--last N|Then only the newest N"
+    "--except-last N|Then all but the newest N"
+    "--to DIR|Restore into DIR instead"
+    "--delete|Also delete what the snapshot lacks, when the newest snapshot holds it unchanged"
+    "--exclude PAT|Leave out files matching PAT"
+)
+
 usage() {
-    cat <<'EOF'
-usage: snapshotctl [-C <dir>] <command> [<options>]
-
-  init [-n] [<path>]            make a directory a backup source
-  create [-n] [-m <text>] [--expires <when>]
-                                copy the source into a new snapshot
-  status                        print the source and its storage
-  list [--human-readable] [--expired] [--older N] ...
-                                print each snapshot: number, date, size
-  delete [-n] [<id>...]         delete the snapshots named or piped in
-  restore [-n] [--to <dir>] ... <id> [<path>...]
-                                copy a snapshot, or paths in it, back
-  diff <id> [<id2>]             print the paths that differ
-  check                         print the problems found
-
-  -C <dir> run in <dir>; -n report only, write nothing; -h print this help
-
-  snapshotctl init && snapshotctl create
-  snapshotctl list --older 30 | snapshotctl delete -n
-  snapshotctl list --except-last 20 | snapshotctl delete
-  snapshotctl list --expired | snapshotctl delete
-
-snapshotctl <command> --help and man snapshotctl for the details.
-EOF
+    help_print
     exit "${1:-0}"
 }
 
@@ -198,7 +209,14 @@ COMMAND="$1"
 shift
 case "$COMMAND" in
     init|initialise) source "$MODULE_DIR/init.sh" ;;
-    create|status|list|delete|restore|diff|check) source "$MODULE_DIR/$COMMAND.sh" ;;
-    *) die "unknown command '$COMMAND'; see $PROG --help" $EXIT_INVALID_ARGS ;;
+    *)
+        # a command is the first word of a synopsis in COMMANDS
+        for row in "${COMMANDS[@]}" ""; do
+            row="${row#*|}"
+            [ "${row%%[ |]*}" != "$COMMAND" ] || break
+        done
+        [ -n "$row" ] || die "unknown command '$COMMAND'; see $PROG --help" $EXIT_INVALID_ARGS
+        source "$MODULE_DIR/$COMMAND.sh"
+        ;;
 esac
 run "$@"

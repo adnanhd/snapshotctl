@@ -28,15 +28,15 @@ _snapshotctl() {
   local -A opt_args
   local -a commands
   commands=(
-    'init:make a directory a backup source'
-    'create:copy the source into a new snapshot'
-    'status:print the source and its storage'
-    'list:print each snapshot\: number, date, size'
-    'delete:delete the snapshots named or piped in'
-    'restore:copy a snapshot, or paths in it, back'
-    'diff:print the paths that differ'
-    'check:print the problems found'
-    'initialise:same as init'
+    'init:Make a directory a backup source'
+    'create:Copy the source into a new snapshot'
+    'status:Print the source and its storage'
+    'list:Print each snapshot\: number, date, size'
+    'delete:Delete the snapshots named or piped in'
+    'restore:Copy a snapshot, or paths in it, back'
+    'diff:Print the paths that differ'
+    'check:Print the problems found'
+    'initialise:Same as init'
   )
   _arguments -C \
     '-C[run in <dir>]:directory:_files -/' \

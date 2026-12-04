@@ -4,6 +4,7 @@ are numbered once and for good, and the help and completions say what the
 code does."""
 from __future__ import annotations
 
+import itertools
 import os
 import pty
 import re
@@ -955,7 +956,7 @@ def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapsh
     cases = {"restore ": dated, "delete ": dated, f"delete {first} ": dated, f"diff {first} ": dated,
              f"diff {first} 2 ": [], "restore 1 pl": ["plain/"], "init ": directories, "-C ": directories,
              "restore --to ": directories, "list --older ": [], "list --last ": [], "restore --exclude ": [],
-             "create ": [], "check ": [], "list ": ["config\tprint each directory snapshotctl keeps"],
+             "create ": [], "check ": [], "list ": ["config\tPrint each directory snapshotctl keeps"],
              "list config ": [], "status ": [], f"-C {sandbox.source}/plain restore ": dated}
     for line, offered in cases.items():
         assert fish_completion(sandbox, f"{TOOL.name} {line}") == offered, line
@@ -981,28 +982,124 @@ def test_delete_with_a_terminal_on_stdin_waits_for_nothing(sandbox: Sandbox) -> 
     assert sandbox.state() == before
 
 
+# The column help descriptions start at, the widest line, the commands
+# nested under another that the source parses as an operand, and the
+# aliases, which the help leaves out.
+COLUMN, WIDTH = 31, 79
+NESTED = ["list config"]
+ALIASES = ["initialise"]
+
+
+def help_text() -> str:
+    return subprocess.run([str(TOOL), "--help"], capture_output=True, text=True, check=True).stdout
+
+
+def help_problems(text: str, commands: list[str], options: list[str]) -> list[str]:
+    """How TEXT breaks the layout of systemctl --help: the first four lines,
+    the last two, a block without a heading, an entry whose description is
+    not at COLUMN, a line over WIDTH, ending in a space or not ASCII, a
+    command not starting exactly one entry, an option not in exactly one
+    Options entry."""
+    lines = text.split("\n")[:-1]
+    last = f"See the {TOOL.name}(1) man page for details."
+    if len(lines) < 8 or lines[:2] != [f"{TOOL.name} [OPTION...] COMMAND ...", ""] or not re.match(
+            r"^[A-Z].*\.$", lines[2]) or lines[3] != "" or lines[-2:] != ["", last]:
+        return [f"not the first four or the last two lines:\n{text}"]
+    out, heading, entries, listed = [], "", [], []
+    for number, line in enumerate(lines[4:-2], 5):
+        at = f"line {number}: {line!r}"
+        if len(line) > WIDTH or line.endswith(" ") or not line.isascii() or "\t" in line:
+            out.append(f"{at} is over {WIDTH} columns, ends in a space or is not plain ASCII")
+        elif not line:
+            heading = ""
+        elif not heading:
+            if re.match(r"^[A-Z][a-z]+( [A-Z][a-z]+)* Commands:$|^Arguments:$|^Options:$", line):
+                heading = line
+            else:
+                out.append(f"{at} is not a heading")
+        else:
+            left, right = line[:COLUMN], line[COLUMN:]
+            indent = len(left) - len(left.lstrip())
+            entry = indent == 2 or indent == 5 and heading == "Options:"
+            if not (entry or indent == 4 or not left.strip()) or right and not (
+                    left.endswith("  ") and not right.startswith(" ")):
+                out.append(f"{at} is not an entry with its text at column {COLUMN}")
+            elif entry and heading == "Options:":
+                listed += [word for word in left.split() if word.startswith("-")]
+            elif entry and heading.endswith(" Commands:"):
+                entries.append(left.split())
+    # an entry is the command its longest leading words name
+    names = [max((c for c in commands if words[:len(c.split())] == c.split()), key=len, default=None)
+             for words in entries]
+    for command in commands:
+        if names.count(command) != 1:
+            out.append(f"command {command!r} starts {names.count(command)} entries")
+    for words, name in zip(entries, names):
+        if name is None:
+            out.append(f"entry {' '.join(words)!r} is no command of the source")
+    for option in options:
+        if listed.count(option) != 1:
+            out.append(f"option {option!r} is listed {listed.count(option)} times")
+    for option in set(listed) - set(options):
+        out.append(f"option {option!r} is listed but not parsed")
+    return out
+
+
+def test_the_help_has_the_layout_of_systemctl_help() -> None:
+    commands = [name for name in OPTIONS if name not in ALIASES] + NESTED
+    options = sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
+    assert help_problems(help_text(), commands, options) == []
+
+
+@pytest.mark.parametrize("broken", ["wide", "column", "heading", "twice", "missing", "first", "last"])
+def test_the_help_layout_check_finds_each_kind_of_break(broken: str) -> None:
+    text = help_text()
+    lines = text.split("\n")
+    entry = next(i for i, line in enumerate(lines) if line.startswith("  status "))
+    if broken == "wide":
+        lines[entry] += " x" * 30
+    elif broken == "column":
+        lines[entry] = lines[entry].replace("  Print", " Print")
+    elif broken == "heading":
+        lines[next(i for i, line in enumerate(lines) if line.endswith(" Commands:"))] = "Sources:"
+    elif broken == "twice":
+        lines.insert(entry, lines[entry])
+    elif broken == "missing":
+        del lines[entry]
+    elif broken == "first":
+        lines[0] = "usage: " + lines[0]
+    else:
+        lines[-2] = "See man snapshotctl."
+    commands = [name for name in OPTIONS if name not in ALIASES] + NESTED
+    options = sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
+    assert help_problems("\n".join(lines), commands, options) != []
+
+
 def help_phrases() -> dict[str, str]:
-    """Each command of the top-level help and the phrase after it."""
-    lines = subprocess.run([str(TOOL), "--help"], capture_output=True, text=True, check=True).stdout.splitlines()
+    """Each command of the help, all its words, and its description."""
     phrases: dict[str, str] = {}
-    for i, line in enumerate(lines):
-        match = re.match(r"^  ([a-z]+)\b(.*?)(?:\s{2,}(\S.*))?$", line)
-        if match and match.group(1) != TOOL.name:
-            phrases[match.group(1)] = match.group(3) or lines[i + 1].strip()
+    heading, command = "", ""
+    for line in help_text().splitlines():
+        heading = line if not line.startswith(" ") else heading
+        if not heading.endswith(" Commands:") or not line.startswith("  "):
+            continue
+        if line[2] != " ":
+            words = itertools.takewhile(lambda w: re.match(r"^[a-z][a-z-]*$", w), line[:COLUMN].split())
+            command = " ".join(words)
+            phrases[command] = line[COLUMN:]
+        elif line[COLUMN:]:
+            phrases[command] += " " + line[COLUMN:]
     return phrases
 
 
-def test_the_help_fits_one_screen_and_every_command_has_its_own() -> None:
-    result = subprocess.run([str(TOOL), "--help"], capture_output=True, text=True)
-    lines = result.stdout.splitlines()
-    assert result.returncode == 0 and len(lines) <= 24 and max(map(len, lines)) <= 80
-    commands = sorted(help_phrases())
-    assert commands == sorted(name for name in OPTIONS if name != "initialise")
-    for command in commands + ["initialise"]:
+def test_every_command_has_its_own_help() -> None:
+    commands = sorted(name for name in help_phrases() if " " not in name)
+    assert commands == sorted(name for name in OPTIONS if name not in ALIASES)
+    for command in commands + ALIASES:
         own = subprocess.run([str(TOOL), command, "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         assert own.returncode == 0 and own.stdout.startswith("Usage:\n"), command
         assert f"{TOOL.name} {'init' if command == 'initialise' else command}" in own.stdout.splitlines()[1]
-        assert own.stdout != result.stdout
+        assert own.stdout != help_text()
 
 
 def test_completions_describe_commands_with_the_phrases_of_the_help() -> None:
@@ -1012,7 +1109,8 @@ def test_completions_describe_commands_with_the_phrases_of_the_help() -> None:
     zsh = (ROOT / "completions/zsh" / f"_{TOOL.name}").read_text()
     zshed = {name: text.replace("\\:", ":") for name, text in re.findall(r"^    '(\w+):(.*)'$", zsh, re.M)}
     for command, phrase in phrases.items():
-        assert fished[command] == phrase and zshed[command] == phrase, command
+        word = command.split()[-1]
+        assert fished[word] == phrase and (" " in command or zshed[word] == phrase), command
 
 
 def test_status_prints_the_source_and_the_bare_command_status_then_help(sandbox: Sandbox) -> None:
@@ -1027,9 +1125,9 @@ def test_status_prints_the_source_and_the_bare_command_status_then_help(sandbox:
     assert fields[:5] == [str(sandbox.source), storage, "2", "2", record_dates(sandbox)[1]] and record == ["1"]
     assert int(fields[5]) > 0
     bare = sandbox.run_ok(cwd=sandbox.source)
-    assert bare.stdout.startswith(sandbox.run_ok("status").stdout + "usage: ")
+    assert bare.stdout == sandbox.run_ok("status").stdout + help_text()
     elsewhere = sandbox.run(cwd=sandbox.root)
-    assert elsewhere.returncode == 1 and elsewhere.stdout.startswith("usage: ") and CONFIG in elsewhere.stderr
+    assert elsewhere.returncode == 1 and elsewhere.stdout == help_text() and CONFIG in elsewhere.stderr
 
 
 def test_dash_c_runs_as_if_started_in_the_directory(sandbox: Sandbox) -> None:
