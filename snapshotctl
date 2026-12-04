@@ -2,7 +2,7 @@
 #
 # snapshotctl - incremental rsync snapshots, unchanged files hard-linked
 #
-# Commands: init, create, status, list, delete, restore, diff, check
+# Commands: init, create, status, watch, list, delete, restore, diff, check
 # Run 'snapshotctl --help' for more information.
 #
 
@@ -43,13 +43,14 @@ ABOUT="Keeps numbered rsync snapshots of a directory, unchanged files hard-linke
 COMMANDS=(
     "Source|init [-n] [PATH]|Make a directory a backup source"
     "Source|status|Print the source and its storage"
+    "Source|watch|Print a record when the source changes"
     "Snapshot|create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed]|Copy the source into a new snapshot"
-    "Snapshot|list [--human-readable] [--expired] [--older N] [--newer N] [--first N] [--last N] [--except-last N]|Print each snapshot: number, date, size"
+    "Snapshot|list [--human-readable] [--expired] [--surplus] [--older N] [--newer N] [--first N] [--last N] [--except-last N]|Print each snapshot: number, date, size"
     "Snapshot|delete [-n] [ID...]|Delete the snapshots named or piped in"
     "Snapshot|restore [-n] [--to DIR] [--delete] [--exclude PAT] ID [PATH...]|Copy a snapshot, or paths in it, back"
     "Snapshot|diff ID [ID2]|Print the paths that differ"
     "Snapshot|check|Print the problems found"
-    "Config|list config|Print each directory snapshotctl keeps"
+    "Config|list config|Print the directories and the source keys"
 )
 OPTIONS=(
     "-C DIR|Run in DIR"
@@ -60,6 +61,7 @@ OPTIONS=(
     "--if-changed|Make none when nothing changed since the newest"
     "--human-readable|Sizes in K, M, G, T instead of bytes"
     "--expired|Only the snapshots whose create --expires date has passed"
+    "--surplus|All but the newest KEEP; none with KEEP unset"
     "--older N|Only the snapshots older than N days"
     "--newer N|Only the snapshots newer than N days"
     "--first N|Then only the oldest N"
@@ -73,6 +75,19 @@ OPTIONS=(
 usage() {
     help_print
     exit "${1:-0}"
+}
+
+# The keys of a source's .snapshotctl that a command reads beyond
+# SOURCE_DIR and BACKUP_DIR: unset, each turns its feature off; none is
+# taken from the environment
+readonly SOURCE_KEYS=(KEEP DEBOUNCE HOLD_LOCK)
+unset -v "${SOURCE_KEYS[@]}"
+
+# source_key NAME PATTERN: dies with status 3 unless NAME, as the
+# .snapshotctl that enter_repo read sets it, is unset or matches PATTERN
+source_key() {
+    [ -z "${!1:-}" ] || [[ "${!1}" =~ $2 ]] ||
+        die "$REPO_ROOT/$CONFIG: $1 cannot be '${!1}'." $EXIT_CONFIG_ERROR
 }
 
 # A snapshot is the directory data/N_YYYY-MM-DD_HHMMSS of BACKUP_DIR, N its
