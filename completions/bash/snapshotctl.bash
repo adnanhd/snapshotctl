@@ -33,7 +33,7 @@ _snapshotctl_paths() {
 
 _snapshotctl() {
     local line=${COMP_LINE:0:COMP_POINT} cur previous word cmd="" value="" cdir=. opts=""
-    local subcommands="init initialise create status list delete restore diff check"
+    local subcommands="init initialise create status watch list delete restore diff check"
     local -a words operands=()
     COMPREPLY=()
     read -ra words <<<"$line"
@@ -66,7 +66,8 @@ _snapshotctl() {
         init|initialise) opts="-n --dry-run -h --help" ;;
         create) opts="-n --dry-run -m --message --expires --force-full --if-changed -h --help" ;;
         status) opts="-h --help" ;;
-        list) opts="--human-readable --expired --older --newer --first --last --except-last -h --help" ;;
+        watch) opts="-h --help" ;;
+        list) opts="--human-readable --expired --surplus --older --newer --first --last --except-last -h --help" ;;
         delete) opts="-n --dry-run -h --help" ;;
         restore) opts="-n --dry-run --to --delete --exclude -h --help" ;;
         diff) opts="-h --help" ;;

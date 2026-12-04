@@ -31,6 +31,7 @@ _snapshotctl() {
     'init:Make a directory a backup source'
     'create:Copy the source into a new snapshot'
     'status:Print the source and its storage'
+    'watch:Print a record when the source changes'
     'list:Print each snapshot\: number, date, size'
     'delete:Delete the snapshots named or piped in'
     'restore:Copy a snapshot, or paths in it, back'
@@ -59,11 +60,12 @@ _snapshotctl() {
             '--force-full[Copy every file instead of hard-linking unchanged ones.]' \
             '--if-changed[Make none when nothing changed since the newest.]' \
             '(-h --help)'{-h,--help}'[Print the help of create.]' ;;
-        (status|check) _arguments \
+        (status|check|watch) _arguments \
             '(-h --help)'{-h,--help}'[Print the help of the command.]' ;;
         (list) _arguments \
             '--human-readable[Sizes in K, M, G, T instead of bytes.]' \
             '--expired[Only the snapshots whose create --expires date has passed.]' \
+            '--surplus[All but the newest KEEP; none with KEEP unset.]' \
             '--older[Only the snapshots older than N days.]:N:' \
             '--newer[Only the snapshots newer than N days.]:N:' \
             '--first[Then only the oldest N of those.]:N:' \
