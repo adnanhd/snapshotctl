@@ -1529,6 +1529,20 @@ def watched(top: Path) -> int:
     return count
 
 
+def busy(session: int) -> bool:
+    """Whether a create, list or delete of the tool started in SESSION runs."""
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            fields = (process / "stat").read_text().rsplit(")", 1)[1].split()
+            words = (process / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        mine = int(fields[3]) == session and str(TOOL).encode() in words[:2]
+        if mine and {b"create", b"list", b"delete"} & set(words):
+            return True
+    return False
+
+
 def test_the_unit_snapshots_a_burst_once_an_unchanged_tree_never_and_keeps_keep(sandbox: Sandbox) -> None:
     """The watch unit for a source in the config directory, KEEP 2 and DEBOUNCE 2 s, long enough for a busy machine."""
     source = sandbox.home / ".config" / TOOL.name / "notes"
@@ -1537,9 +1551,13 @@ def test_the_unit_snapshots_a_burst_once_an_unchanged_tree_never_and_keeps_keep(
                                  f"BACKUP_DIR={shlex.quote(str(sandbox.backups / 'notes'))}\n")
     set_keys(sandbox, source, KEEP="2", DEBOUNCE="2")
     command, cwd = unit_command(sandbox, "notes")
-    numbers = lambda: record_ids(sandbox.run_ok("-C", str(source), "list").stdout)
     unit = subprocess.Popen(command, cwd=cwd, env=sandbox.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+    def numbers() -> list[str]:
+        """The snapshots once the unit has finished its create and delete."""
+        assert eventually(lambda: not busy(unit.pid))
+        return record_ids(sandbox.run_ok("-C", str(source), "list").stdout)
     try:
         directories = 1 + sum(1 for path in sandbox.source.rglob("*") if path.is_dir())
         top = Path(os.path.realpath(sandbox.source))
@@ -1572,3 +1590,21 @@ def test_install_writes_the_watch_unit_for_the_installed_command(tmp_path: Path)
     text = installed.read_text()
     assert f" {prefix}/bin/{TOOL.name} %i\n" in text and "@BINDIR@" not in text
     assert make("uninstall", prefix).returncode == 0 and not installed.exists()
+
+
+@pytest.mark.parametrize("reader, operand", [("du", 5), ("find", 1)])
+def test_list_skips_a_snapshot_deleted_while_it_reads_and_fails_on_other_errors(
+        sandbox: Sandbox, reader: str, operand: int) -> None:
+    """READER renames snapshot 2 away as delete does, then reads it, which fails; the second time it only fails."""
+    sandbox.run_ok("init")
+    for _ in range(3):
+        sandbox.run_ok("create")
+    real, path = shutil.which(reader), f'"${operand}"'
+    shim(sandbox, reader, f'case {path} in */2_*) mv {path} "$(dirname {path})/.deleting-$(basename {path})" ;; esac\n'
+                          f'exec {real} "$@"\n')
+    listed = sandbox.run("list")
+    assert (listed.returncode, listed.stderr) == (0, "") and record_ids(listed.stdout) == ["1", "3"]
+    gone = next(sandbox.data().glob(".deleting-2_*"))
+    gone.rename(gone.parent / gone.name.removeprefix(".deleting-"))
+    shim(sandbox, reader, f'case {path} in */2_*) exit 1 ;; esac\nexec {real} "$@"\n')
+    assert sandbox.run("list").returncode != 0
