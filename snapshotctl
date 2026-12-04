@@ -206,10 +206,20 @@ with_sizes() {
     for entry in "${entries[@]}"; do
         name=${entry##*$'\t'}
         dir="$BACKUP_DIR/data/$name"
-        size=$(du -s -l -b -- "$dir" | cut -f1)
-        counts=$(find "$dir" -type f -printf '%n %s\n' | LC_ALL=C awk '{ f++; if ($1 == 1) o += $2 } END { printf "%d\t%d\n", f, o }')
+        if ! size=$(du -s -l -b -- "$dir" 2>/dev/null | cut -f1) ||
+           ! counts=$(find "$dir" -type f -printf '%n %s\n' 2>/dev/null |
+               LC_ALL=C awk '{ f++; if ($1 == 1) o += $2 } END { printf "%d\t%d\n", f, o }'); then
+            # delete renames a snapshot away first: one gone was deleted while
+            # it was read and gets no record; any other failure is an error,
+            # shown by reading it again
+            [ -d "$dir" ] || continue
+            du -s -l -b -- "$dir" >/dev/null || true
+            find "$dir" -printf '' || true
+            exit 1
+        fi
         note=""
-        [ ! -f "$BACKUP_DIR/comments/$name" ] || note=$(escaped "$(cat -- "$BACKUP_DIR/comments/$name")")
+        [ ! -f "$BACKUP_DIR/comments/$name" ] ||
+            note=$(escaped "$(cat -- "$BACKUP_DIR/comments/$name" 2>/dev/null || true)")
         printf '%s\t%s\t%s\t%s\n' "$(cut -f1,2 <<<"$entry")" "$size" "$counts" "$note"
     done | LC_ALL=C awk -F '\t' -v OFS='\t' "$AWK_HUMAN"'{ $3 = size($3); $5 = size($5); print }'
 }

@@ -74,8 +74,8 @@ select_expired() {
     fi
     today=$(date +%F)
     while IFS=$'\t' read -r number date name; do
-        [ -f "$BACKUP_DIR/expires/$name" ] || continue
-        read -r expires <"$BACKUP_DIR/expires/$name" || continue
+        # a date gone since, its snapshot deleted, selects nothing
+        { read -r expires <"$BACKUP_DIR/expires/$name"; } 2>/dev/null || continue
         if [[ "$expires" < "$today" ]]; then
             printf '%s\t%s\t%s\n' "$number" "$date" "$name"
         fi
