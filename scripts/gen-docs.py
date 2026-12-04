@@ -8,9 +8,10 @@ PROG defaults to every tool with a man/PROG.1.in in the repository.
 
 For each PROG it reads, and only reads:
 
-    PROG                   the dispatcher: its option case arms and the
-                           usage heredoc, or for a tool with no
-                           subcommands its ${1:?usage: ...} line
+    PROG                   the dispatcher: its option case arms and its
+                           COMMANDS and OPTIONS tables, else the usage
+                           heredoc, or for a tool with no subcommands its
+                           ${1:?usage: ...} line
     libexec/PROG/*.sh      one subcommand per file: its help text
                            (cmd_help "..." or a heredoc with a Usage:
                            section), its option case arms, and whether it
@@ -310,7 +311,8 @@ def command_table(text: str) -> str:
         return ""
     parsed = {n for o in arms(text) for n in o.names}
     common, command = [], []
-    for row in ["-h --help|Show this help"] + bash_array(text, "OPTIONS"):
+    # a row "verb option|description" describes an option in one command's words
+    for row in ["-h --help|Show this help"] + [r for r in bash_array(text, "OPTIONS") if r.startswith("-")]:
         option, desc = row.split("|")
         (common if set(tag_names(option)) & parsed else command).append(
             "  " + re.sub(r"^(-\w) (--)", r"\1, \2", option) + "  " + desc)
@@ -670,7 +672,16 @@ def command_page(tool: Tool, c: Command, prose: dict[str, str]) -> list[str]:
 
     def summary() -> list[str]:
         return [".PP", line(esc(sentence(c.summary)))] if c.summary else []
-    if c.help:
+    if not c.help and c.overview and all(split2(ln.strip())[1] for ln in c.overview):
+        # rows of the command table: the synopses as the heading, then the
+        # prose, else the description
+        tags = [f"{tool.prog} {split2(ln.strip())[0]}" for ln in c.overview]
+        out = [f'.SS "{esc(tags[0])}"']
+        for tag in tags[1:]:
+            out += [line(f"\\fB{esc(tag)}\\fR"), ".br"]
+        if c.name not in prose:
+            out += summary()
+    elif c.help:
         pre, secs = sections(c.help)
         title = next((ln for ln in pre if ln.strip()), "")
         rest_pre = paragraphs(pre[pre.index(title) + 1:] if title else pre)
@@ -711,7 +722,9 @@ def command_page(tool: Tool, c: Command, prose: dict[str, str]) -> list[str]:
     else:
         out += summary()
     if c.name in prose:
-        out.append(prose.pop(c.name).rstrip("\n"))
+        text = prose.pop(c.name).rstrip("\n")
+        documented |= set(tag_names(re.sub(r"\\f[BIRP]", " ", text).replace("\\-", "-")))
+        out.append(text)
     # what the code parses that the help text never mentions
     globals_ = {n for o in tool.global_opts for n in o.names}
     extra = [o for o in c.opts if not set(o.names) & (documented | globals_)]

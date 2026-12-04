@@ -1,13 +1,7 @@
 # snapshotctl status: one record of the backup source here
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl status
-
-Print one record of the backup source here: source, storage, number of
-snapshots, number and date of the newest, and the bytes the storage takes.
-HELP
+    help_print status
     exit 0
 }
 

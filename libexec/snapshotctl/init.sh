@@ -1,17 +1,7 @@
 # snapshotctl init: make a directory a backup source
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl init [-n] [<path>]
-
-Make <path>, or the current directory, a backup source: write its
-.snapshotctl and create its storage under $RSYNC_BACKUP_ROOT.
-initialise is an alias.
-
-Options:
-  -n, --dry-run  Report what would be written and write nothing.
-HELP
+    help_print init
     exit 0
 }
 

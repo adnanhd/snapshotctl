@@ -6,26 +6,7 @@
 EXACT_TIMES=--modify-window=-1
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl create [-n] [-m <text>] [--expires <when>] [--force-full] [--if-changed]
-
-Copy the source into a new snapshot, files unchanged since the newest
-being hard links to it, and print its record. A backup source in a
-parent directory is then snapshotted too. A HOLD_LOCK file is locked
-shared meanwhile.
-
-Options:
-  -n, --dry-run         List on standard error what would be copied.
-  -m, --message <text>  Keep <text> with the snapshot as its comment.
-  --expires <when>      Mark the snapshot safe to delete after <when>: Nd, N
-                        days from today, or a date YYYY-MM-DD. list --expired
-                        names it once that date has passed; without
-                        --expires a snapshot never expires.
-  --force-full          Copy every file instead of hard-linking unchanged ones.
-  --if-changed          Make none, and write nothing, when no file was added,
-                        removed or changed in size or time since the newest.
-HELP
+    help_print create
     exit 0
 }
 

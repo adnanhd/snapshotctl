@@ -1,14 +1,7 @@
 # snapshotctl watch: a record each time changes to the source settle
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl watch
-
-Print a record each time changes the ignore file leaves in settle,
-DEBOUNCE seconds after the last or at once with DEBOUNCE unset: time,
-count, last path. Writes nothing; runs until stopped.
-HELP
+    help_print watch
     exit 0
 }
 

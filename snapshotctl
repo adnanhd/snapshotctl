@@ -36,9 +36,10 @@ source "$LIB_DIR/common.sh"
 
 RSYNC_BACKUP_ROOT="${RSYNC_BACKUP_ROOT:-$(default_root rsync)}"
 
-# What snapshotctl does, the commands as "group|synopsis|description" and the
-# options as "option|description"; help_print, the dispatch below,
-# scripts/gen-docs.py and the tests read them.
+# What snapshotctl does, the commands as "group|synopsis|description", the
+# options as "option|description" or, in a command's own words, "verb
+# option|description", and the arguments as "verb|argument|description";
+# help_print, the dispatch below, scripts/gen-docs.py and the tests read them.
 ABOUT="Keeps numbered rsync snapshots of a directory, unchanged files hard-linked."
 COMMANDS=(
     "Source|init [-n] [PATH]|Make a directory a backup source"
@@ -70,6 +71,17 @@ OPTIONS=(
     "--to DIR|Restore into DIR instead"
     "--delete|Also delete what the snapshot lacks, when the newest snapshot holds it unchanged"
     "--exclude PAT|Leave out files matching PAT"
+    "create -n --dry-run|List on standard error what would be copied"
+    "delete -n --dry-run|Report what would be deleted and delete nothing"
+    "restore -n --dry-run|Report what would be copied and write nothing"
+)
+ARGUMENTS=(
+    "init|[PATH]|The directory, else the current one"
+    "delete|[ID...]|The snapshots, else the ids piped in"
+    "restore|ID|The snapshot to copy back"
+    "restore|[PATH...]|The paths in it to copy, else all of it"
+    "diff|ID|The snapshot to compare"
+    "diff|[ID2]|The other snapshot, else the live source"
 )
 
 usage() {

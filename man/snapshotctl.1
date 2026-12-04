@@ -44,9 +44,9 @@ snapshotctl list \-\-older 30 | snapshotctl delete \-n
 snapshotctl list \-\-surplus | snapshotctl delete
 .EE
 .SH COMMANDS
-.SS "snapshotctl init [\-n] [<path>]"
+.SS "snapshotctl init [\-n] [PATH]"
 .PP
-Make <path>, or the current directory, a backup source: write its .snapshotctl and create its storage under \%$RSYNC_BACKUP_ROOT. initialise is an alias.
+Make PATH, or the current directory, a backup source: write its .snapshotctl and create its storage under \%$RSYNC_BACKUP_ROOT. initialise is an alias.
 .PD 0
 .TP 15n
 \fB\-n\fR, \fB\-\-dry\-run\fR
@@ -58,7 +58,7 @@ Print one record of the backup source here: source, storage, number of snapshots
 .SS "snapshotctl watch"
 .PP
 Print a record each time changes the ignore file leaves in settle, DEBOUNCE seconds after the last or at once with DEBOUNCE unset: time, count, last path. Writes nothing; runs until stopped.
-.SS "snapshotctl create [\-n] [\-m <text>] [\-\-expires <when>] [\-\-force\-full] [\-\-if\-changed]"
+.SS "snapshotctl create [\-n] [\-m TEXT] [\-\-expires WHEN] [\-\-force\-full] [\-\-if\-changed]"
 .PP
 Copy the source into a new snapshot, files unchanged since the newest being hard links to it, and print its record. A backup source in a parent directory is then snapshotted too. A \%HOLD_LOCK file is locked shared meanwhile.
 .PD 0
@@ -66,11 +66,11 @@ Copy the source into a new snapshot, files unchanged since the newest being hard
 \fB\-n\fR, \fB\-\-dry\-run\fR
 List on standard error what would be copied.
 .TP 22n
-\fB\-m\fR, \fB\-\-message\fR <text>
-Keep <text> with the snapshot as its comment.
+\fB\-m\fR, \fB\-\-message\fR TEXT
+Keep TEXT with the snapshot as its comment.
 .TP 22n
-\fB\-\-expires\fR <when>
-Mark the snapshot safe to delete after <when>: Nd, N days from today, or a date YYYY\-MM\-DD. list \-\-expired names it once that date has passed; without \-\-expires a snapshot never expires.
+\fB\-\-expires\fR WHEN
+Mark the snapshot safe to delete after WHEN: Nd, N days from today, or a date YYYY\-MM\-DD. list \-\-expired names it once that date has passed; without \-\-expires a snapshot never expires.
 .TP 22n
 \fB\-\-force\-full\fR
 Copy every file instead of hard\-linking unchanged ones.
@@ -109,7 +109,7 @@ Then only the newest N.
 \fB\-\-except\-last\fR N
 Then all but the newest N.
 .PD
-.SS "snapshotctl delete [\-n] [<id>...]"
+.SS "snapshotctl delete [\-n] [ID...]"
 .PP
 Delete the snapshots given by number or name, or else those whose ids begin the lines on standard input, as list prints them. Ids and piped input together are refused.
 .PD 0
@@ -117,26 +117,26 @@ Delete the snapshots given by number or name, or else those whose ids begin the 
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Report what would be deleted and delete nothing.
 .PD
-.SS "snapshotctl restore [\-n] [\-\-to <dir>] [\-\-delete] [\-\-exclude <pat>] <id> [<path>...]"
+.SS "snapshotctl restore [\-n] [\-\-to DIR] [\-\-delete] [\-\-exclude PAT] ID [PATH...]"
 .PP
-Copy snapshot <id>, or the given paths in it, back into the source, but no .snapshotctl file.
+Copy snapshot ID, or the given paths in it, back into the source, but no .snapshotctl file.
 .PD 0
 .TP 17n
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Report what would be copied and write nothing.
 .TP 17n
-\fB\-\-to\fR <dir>
-Restore into <dir> instead.
+\fB\-\-to\fR DIR
+Restore into DIR instead.
 .TP 17n
 \fB\-\-delete\fR
 Also delete what the snapshot lacks, when the newest snapshot holds it unchanged.
 .TP 17n
-\fB\-\-exclude\fR <pat>
-Leave out files matching <pat>.
+\fB\-\-exclude\fR PAT
+Leave out files matching PAT.
 .PD
-.SS "snapshotctl diff <id> [<id2>]"
+.SS "snapshotctl diff ID [ID2]"
 .PP
-Print one record per path that differs from snapshot <id> to <id2>, or to the live source: the path, then added, removed or modified. Files are compared by content.
+Print one record per path that differs from snapshot ID to ID2, or to the live source: the path, then added, removed or modified. Files are compared by content.
 .SS "snapshotctl check"
 .PP
 Print one record per problem: an unreadable snapshot, broken symbolic links, what an interrupted create or delete left, a missing or broken latest link. Exits with status 1 on all but the links.

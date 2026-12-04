@@ -58,7 +58,7 @@ snapshotctl restore --to /tmp/old 4 notes.txt         # one file from snapshot 4
 snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n to delete
 ```
 
-`snapshotctl --help` lists every command and option in the layout of `systemctl --help`, `snapshotctl <command> --help` covers one command, and `man snapshotctl` and `man 5 snapshotctl` cover the rest. `scripts/gen-docs.py` writes `man/snapshotctl.1` from the source and `man/snapshotctl.1.in`; the completions and `man/snapshotctl.5` are written by hand.
+`snapshotctl --help` lists every command and option in the layout of `systemctl --help`, `snapshotctl <command> --help` lists one command's arguments and options in the same layout, and `man snapshotctl` and `man 5 snapshotctl` cover the rest. Both helps come from the `COMMANDS`, `OPTIONS` and `ARGUMENTS` tables of the dispatcher. `scripts/gen-docs.py` writes `man/snapshotctl.1` from the source and `man/snapshotctl.1.in`, which holds each command's text; the completions and `man/snapshotctl.5` are written by hand.
 
 ## Tests
 

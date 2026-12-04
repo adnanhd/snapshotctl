@@ -994,28 +994,30 @@ def test_delete_with_a_terminal_on_stdin_waits_for_nothing(sandbox: Sandbox) -> 
 
 # The column help descriptions start at, the widest line, the commands
 # nested under another that the source parses as an operand, and the
-# aliases, which the help leaves out.
+# aliases, which the help leaves out, with the command each stands for.
 COLUMN, WIDTH = 31, 79
 NESTED = ["list config"]
-ALIASES = ["initialise"]
+ALIASES = {"initialise": "init"}
 
 
-def help_text() -> str:
-    return subprocess.run([str(TOOL), "--help"], capture_output=True, text=True, check=True).stdout
+def help_text(*command: str) -> str:
+    return subprocess.run([str(TOOL), *command, "--help"], capture_output=True, text=True, check=True,
+                          stdin=subprocess.DEVNULL).stdout
 
 
-def help_problems(text: str, commands: list[str], options: list[str]) -> list[str]:
+def help_problems(text: str, first: str, commands: list[str], options: list[str],
+                  arguments: list[str] = []) -> list[str]:
     """How TEXT breaks the layout of systemctl --help: the first four lines,
-    the last two, a block without a heading, an entry whose description is
-    not at COLUMN, a line over WIDTH, ending in a space or not ASCII, a
-    command not starting exactly one entry, an option not in exactly one
-    Options entry."""
+    FIRST the first, the last two, a block without a heading, an entry whose
+    description is not at COLUMN, a line over WIDTH, ending in a space or not
+    ASCII, a command not starting exactly one entry, an option not in exactly
+    one Options entry, an argument not exactly one Arguments entry."""
     lines = text.split("\n")[:-1]
     last = f"See the {TOOL.name}(1) man page for details."
-    if len(lines) < 8 or lines[:2] != [f"{TOOL.name} [OPTION...] COMMAND ...", ""] or not re.match(
+    if len(lines) < 8 or lines[:2] != [first, ""] or not re.match(
             r"^[A-Z].*\.$", lines[2]) or lines[3] != "" or lines[-2:] != ["", last]:
         return [f"not the first four or the last two lines:\n{text}"]
-    out, heading, entries, listed = [], "", [], []
+    out, heading, entries, listed, given = [], "", [], [], []
     for number, line in enumerate(lines[4:-2], 5):
         at = f"line {number}: {line!r}"
         if len(line) > WIDTH or line.endswith(" ") or not line.isascii() or "\t" in line:
@@ -1036,6 +1038,8 @@ def help_problems(text: str, commands: list[str], options: list[str]) -> list[st
                 out.append(f"{at} is not an entry with its text at column {COLUMN}")
             elif entry and heading == "Options:":
                 listed += [word for word in left.split() if word.startswith("-")]
+            elif entry and heading == "Arguments:":
+                given.append(left.strip())
             elif entry and heading.endswith(" Commands:"):
                 entries.append(left.split())
     # an entry is the command its longest leading words name
@@ -1047,18 +1051,41 @@ def help_problems(text: str, commands: list[str], options: list[str]) -> list[st
     for words, name in zip(entries, names):
         if name is None:
             out.append(f"entry {' '.join(words)!r} is no command of the source")
-    for option in options:
-        if listed.count(option) != 1:
-            out.append(f"option {option!r} is listed {listed.count(option)} times")
-    for option in set(listed) - set(options):
-        out.append(f"option {option!r} is listed but not parsed")
+    for kind, wanted, found in [("option", options, listed), ("argument", arguments, given)]:
+        for name in wanted:
+            if found.count(name) != 1:
+                out.append(f"{kind} {name!r} is listed {found.count(name)} times")
+        for name in sorted(set(found) - set(wanted)):
+            out.append(f"{kind} {name!r} is listed but not in the source")
     return out
+
+
+def help_entries() -> dict[str, tuple[list[str], str]]:
+    """Each command of the help, all its words: its synopsis, and its description."""
+    found: dict[str, tuple[list[str], str]] = {}
+    heading, command = "", ""
+    for line in help_text().splitlines():
+        heading = line if not line.startswith(" ") else heading
+        if not heading.endswith(" Commands:") or not line.startswith("  "):
+            continue
+        words, description = found.get(command, ([], ""))
+        if line[2] != " ":
+            words = re.findall(r"\[[^]]*\]|\S+", line[:COLUMN])
+            command = " ".join(itertools.takewhile(lambda w: re.match(r"^[a-z][a-z-]*$", w), words))
+            found[command] = (words, line[COLUMN:])
+        else:
+            found[command] = (words + re.findall(r"\[[^]]*\]|\S+", line[:COLUMN]),
+                              f"{description} {line[COLUMN:]}".strip())
+    return found
+
+
+def all_options() -> list[str]:
+    return sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
 
 
 def test_the_help_has_the_layout_of_systemctl_help() -> None:
     commands = [name for name in OPTIONS if name not in ALIASES] + NESTED
-    options = sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
-    assert help_problems(help_text(), commands, options) == []
+    assert help_problems(help_text(), f"{TOOL.name} [OPTION...] COMMAND ...", commands, all_options()) == []
 
 
 @pytest.mark.parametrize("broken", ["wide", "column", "heading", "twice", "missing", "first", "last"])
@@ -1081,44 +1108,53 @@ def test_the_help_layout_check_finds_each_kind_of_break(broken: str) -> None:
     else:
         lines[-2] = "See man snapshotctl."
     commands = [name for name in OPTIONS if name not in ALIASES] + NESTED
-    options = sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
-    assert help_problems("\n".join(lines), commands, options) != []
+    assert help_problems("\n".join(lines), f"{TOOL.name} [OPTION...] COMMAND ...", commands, all_options()) != []
 
 
-def help_phrases() -> dict[str, str]:
-    """Each command of the help, all its words, and its description."""
-    phrases: dict[str, str] = {}
-    heading, command = "", ""
-    for line in help_text().splitlines():
-        heading = line if not line.startswith(" ") else heading
-        if not heading.endswith(" Commands:") or not line.startswith("  "):
-            continue
-        if line[2] != " ":
-            words = itertools.takewhile(lambda w: re.match(r"^[a-z][a-z-]*$", w), line[:COLUMN].split())
-            command = " ".join(words)
-            phrases[command] = line[COLUMN:]
-        elif line[COLUMN:]:
-            phrases[command] += " " + line[COLUMN:]
-    return phrases
+def command_help_shape(verb: str) -> tuple[str, list[str], list[str], list[str], str]:
+    """What the help of VERB must hold: its first line, the commands nested
+    under it, its options, its arguments and its description sentence. The
+    first line is the command and its synopsis, with [OPTION...] for the
+    options when that passes WIDTH."""
+    command = ALIASES.get(verb, verb)
+    words, description = help_entries()[command]
+    arguments = [word for word in words[1:] if not word.startswith("[-")]
+    first = " ".join([TOOL.name, *words])
+    if len(first) > WIDTH:
+        first = " ".join([TOOL.name, command, "[OPTION...]", *arguments])
+    nested = [name for name in NESTED if name.startswith(f"{command} ")]
+    options = ["-h", "--help"] + [name for name, _ in OPTIONS[verb]]
+    return first, nested, options, arguments, f"{description}."
 
 
-def test_every_command_has_its_own_help() -> None:
-    commands = sorted(name for name in help_phrases() if " " not in name)
-    assert commands == sorted(name for name in OPTIONS if name not in ALIASES)
-    for command in commands + ALIASES:
-        own = subprocess.run([str(TOOL), command, "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        assert own.returncode == 0 and own.stdout.startswith("Usage:\n"), command
-        assert f"{TOOL.name} {'init' if command == 'initialise' else command}" in own.stdout.splitlines()[1]
-        assert own.stdout != help_text()
+@pytest.mark.parametrize("verb", list(OPTIONS))
+def test_each_command_help_has_the_layout_of_systemctl_help(verb: str) -> None:
+    first, nested, options, arguments, sentence = command_help_shape(verb)
+    text = help_text(verb)
+    assert help_problems(text, first, nested, options, arguments) == []
+    assert text.splitlines()[2] == sentence
+
+
+@pytest.mark.parametrize("broken", ["argument missing", "argument twice", "option missing", "option twice"])
+def test_the_command_help_check_finds_a_missing_or_doubled_entry(broken: str) -> None:
+    first, nested, options, arguments, _ = command_help_shape("restore")
+    lines = help_text("restore").split("\n")
+    kind, change = broken.split()
+    entry = next(i for i, line in enumerate(lines) if line.startswith(" ") and
+                 lines[max(j for j in range(i) if not lines[j].startswith(" "))] == f"{kind.title()}s:")
+    if change == "missing":
+        del lines[entry]
+    else:
+        lines.insert(entry, lines[entry])
+    assert help_problems("\n".join(lines), first, nested, options, arguments) != []
 
 
 def test_completions_describe_commands_with_the_phrases_of_the_help() -> None:
-    phrases = help_phrases()
     fish = (ROOT / "completions/fish" / f"{TOOL.name}.fish").read_text()
     fished = dict(re.findall(r"-a (\w+) -d '([^']*)'", fish))
     zsh = (ROOT / "completions/zsh" / f"_{TOOL.name}").read_text()
     zshed = {name: text.replace("\\:", ":") for name, text in re.findall(r"^    '(\w+):(.*)'$", zsh, re.M)}
-    for command, phrase in phrases.items():
+    for command, (_, phrase) in help_entries().items():
         word = command.split()[-1]
         assert fished[word] == phrase and (" " in command or zshed[word] == phrase), command
 

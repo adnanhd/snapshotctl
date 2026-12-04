@@ -1,14 +1,7 @@
 # snapshotctl diff: the paths that differ from a snapshot to another, or to the live source
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl diff <id> [<id2>]
-
-Print one record per path that differs from snapshot <id> to <id2>, or
-to the live source: the path, then added, removed or modified. Files are
-compared by content.
-HELP
+    help_print diff
     exit 0
 }
 

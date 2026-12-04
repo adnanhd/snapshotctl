@@ -1,17 +1,7 @@
 # snapshotctl delete: delete the snapshots named as arguments or on standard input
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl delete [-n] [<id>...]
-
-Delete the snapshots given by number or name, or else those whose ids
-begin the lines on standard input, as list prints them. Ids and piped
-input together are refused.
-
-Options:
-  -n, --dry-run  Report what would be deleted and delete nothing.
-HELP
+    help_print delete
     exit 0
 }
 

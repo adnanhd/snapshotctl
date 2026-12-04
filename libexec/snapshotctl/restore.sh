@@ -1,20 +1,7 @@
 # snapshotctl restore: copy a snapshot, or paths in it, back
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl restore [-n] [--to <dir>] [--delete] [--exclude <pat>] <id> [<path>...]
-
-Copy snapshot <id>, or the given paths in it, back into the source, but
-no .snapshotctl file.
-
-Options:
-  -n, --dry-run    Report what would be copied and write nothing.
-  --to <dir>       Restore into <dir> instead.
-  --delete         Also delete what the snapshot lacks, when the newest
-                   snapshot holds it unchanged.
-  --exclude <pat>  Leave out files matching <pat>.
-HELP
+    help_print restore
     exit 0
 }
 

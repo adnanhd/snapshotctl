@@ -1,14 +1,7 @@
 # snapshotctl check: one record per problem found in the snapshots
 
 show_help() {
-    cat <<'HELP'
-Usage:
-  snapshotctl check
-
-Print one record per problem: an unreadable snapshot, broken symbolic
-links, what an interrupted create or delete left, a missing or broken
-latest link. Exits with status 1 on all but the links.
-HELP
+    help_print check
     exit 0
 }
 
