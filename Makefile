@@ -8,6 +8,8 @@ FISH_COMPLETIONS_DIR ?= $(PREFIX)/share/fish/vendor_completions.d
 ZSH_COMPLETIONS_DIR ?= $(PREFIX)/share/zsh/site-functions
 MAN1DIR ?= $(PREFIX)/share/man/man1
 MAN5DIR ?= $(PREFIX)/share/man/man5
+SYSTEMD_USER_DIR ?= $(PREFIX)/share/systemd/user
+UNIT := $(PROG)-watch@.service
 
 install: $(PROG)
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(LIBDIR)
@@ -20,6 +22,9 @@ install: $(PROG)
 	install -Dm644 completions/zsh/_$(PROG) $(DESTDIR)$(ZSH_COMPLETIONS_DIR)/_$(PROG)
 	install -Dm644 man/$(PROG).1 $(DESTDIR)$(MAN1DIR)/$(PROG).1
 	install -Dm644 man/$(PROG).5 $(DESTDIR)$(MAN5DIR)/$(PROG).5
+	install -d $(DESTDIR)$(SYSTEMD_USER_DIR)
+	sed 's|@BINDIR@|$(BINDIR)|g' systemd/$(UNIT) >$(DESTDIR)$(SYSTEMD_USER_DIR)/$(UNIT)
+	chmod 644 $(DESTDIR)$(SYSTEMD_USER_DIR)/$(UNIT)
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(PROG)
@@ -29,6 +34,7 @@ uninstall:
 	rm -f $(DESTDIR)$(ZSH_COMPLETIONS_DIR)/_$(PROG)
 	rm -f $(DESTDIR)$(MAN1DIR)/$(PROG).1
 	rm -f $(DESTDIR)$(MAN5DIR)/$(PROG).5
+	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/$(UNIT)
 
 test:
 	python3 -m pytest tests

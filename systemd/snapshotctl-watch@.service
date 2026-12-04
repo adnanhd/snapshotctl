@@ -1,0 +1,22 @@
+# snapshotctl-watch@NAME.service: snapshot the backup source NAME, a
+# directory in the snapshotctl config directory, each time its files change.
+# make install fills in where it puts the command.
+[Unit]
+Description=Snapshot the snapshotctl source %i when its files change
+Documentation=man:snapshotctl(5) man:snapshotctl(1)
+
+[Service]
+Type=exec
+WorkingDirectory=%E/snapshotctl
+# A snapshot at the start, for what changed while nothing watched, then one
+# for each record watch prints: create makes none when no file changed, and
+# list --surplus | delete removes those past KEEP. A failed step fails the unit.
+ExecStart=/bin/bash -o pipefail -c 'tool=$$0 source=$$1; snapshot() { "$$tool" -C "$$source" create --if-changed && "$$tool" -C "$$source" list --surplus | "$$tool" -C "$$source" delete; }; exec 3< <("$$tool" -C "$$source" watch); snapshot || exit; while read -r _ <&3; do snapshot || exit; done; wait $$!' @BINDIR@/snapshotctl %i
+Restart=on-failure
+RestartSec=30s
+# The lowest CPU and disk priority, so that a snapshot never slows other work
+Nice=19
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target
