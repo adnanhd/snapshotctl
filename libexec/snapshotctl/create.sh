@@ -12,7 +12,8 @@ Usage:
 
 Copy the source into a new snapshot, files unchanged since the newest
 being hard links to it, and print its record. A backup source in a
-parent directory is then snapshotted too.
+parent directory is then snapshotted too. A HOLD_LOCK file is locked
+shared meanwhile.
 
 Options:
   -n, --dry-run         List on standard error what would be copied.
@@ -56,6 +57,7 @@ run() {
     enter_repo SOURCE_DIR BACKUP_DIR
     data="$BACKUP_DIR/data"
     build_exclude_params rsync
+    hold_source
     if [ ! -d "$SOURCE_DIR" ] || [ ! -r "$SOURCE_DIR" ] || [ ! -x "$SOURCE_DIR" ]; then
         [ "$DRY_RUN" = true ] || open_log
         say "$REPO_ROOT has no directory $SOURCE_DIR it can read, so no snapshot is made"
@@ -96,9 +98,32 @@ run() {
             say "snapshot $NUMBER of $REPO_ROOT failed (rsync status $status), so none is kept"
         fi
     fi
+    release_source
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"
     return "$parent"
+}
+
+# hold_source: with HOLD_LOCK set, wait for a shared lock on that file and
+# keep it until release_source, so that the source is never read while a
+# writer holds the lock alone; the file is made when missing, but not by a
+# dry run, which then takes no lock
+hold_source() {
+    HOLD_FD=""
+    [ -n "${HOLD_LOCK:-}" ] || return 0
+    if [ -e "$HOLD_LOCK" ]; then
+        exec {HOLD_FD}<"$HOLD_LOCK" || die "cannot open the HOLD_LOCK file $HOLD_LOCK."
+    elif [ "$DRY_RUN" = false ]; then
+        exec {HOLD_FD}>>"$HOLD_LOCK" || die "cannot make the HOLD_LOCK file $HOLD_LOCK."
+    else
+        return 0
+    fi
+    flock --shared "$HOLD_FD"
+}
+
+# release_source: give back the lock hold_source took
+release_source() {
+    [ -z "$HOLD_FD" ] || exec {HOLD_FD}<&-
 }
 
 # expiry_date WHEN: the date YYYY-MM-DD that WHEN names, Nd being N days
