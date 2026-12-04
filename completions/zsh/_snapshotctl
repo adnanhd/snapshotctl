@@ -42,6 +42,7 @@ _snapshotctl() {
   _arguments -C \
     '-C[run in <dir>]:directory:_files -/' \
     '(-h --help)'{-h,--help}'[this help]' \
+    '(-V --version)'{-V,--version}'[Print the version and commit]' \
     '1: :->command' \
     '*:: :->args' && return
   cdir=${${opt_args[-C]:-.}/#\~/$HOME}

@@ -8,6 +8,7 @@ snapshotctl \- numbered rsync snapshots of a directory, unchanged files hard-lin
 .SY snapshotctl
 [\fB\-C\fR\~\fIDIR\fR]
 [\fB\-h\fR]
+[\fB\-V\fR]
 \fICOMMAND\fR [\fIARG\fR\~.\|.\|.]
 .YS
 .SH DESCRIPTION
@@ -142,12 +143,15 @@ Print one record per path that differs from snapshot ID to ID2, or to the live s
 Print one record per problem: an unreadable snapshot, broken symbolic links, what an interrupted create or delete left, a missing or broken latest link. Exits with status 1 on all but the links.
 .SH COMMON OPTIONS
 .PD 0
-.TP 12n
+.TP 15n
 \fB\-C\fR\~\fIDIR\fR
 Run in DIR.
-.TP 12n
+.TP 15n
 \fB\-h\fR, \fB\-\-help\fR
 Show this help.
+.TP 15n
+\fB\-V\fR, \fB\-\-version\fR
+Print the version and commit.
 .PD
 .SH EXIT STATUS
 .PD 0

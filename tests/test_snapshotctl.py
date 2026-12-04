@@ -216,6 +216,7 @@ def test_delete_refuses_an_unknown_id(sandbox: Sandbox, bad: str) -> None:
 # A typo: arguments, and what the one line on stderr says after the program name; status 2
 TYPOS = [
     (["lsit"], "unknown command 'lsit'; did you mean list?"),
+    (["--verison"], "unknown option '--verison'; did you mean --version?"),
     (["list", "confg"], "list: unknown argument 'confg'; did you mean config?"),
     (["list", "--expird"], "list: unknown argument '--expird'; did you mean --expired?"),
 ]
@@ -250,6 +251,33 @@ def test_a_misspelt_key_of_the_config_directory_is_a_configuration_error(sandbox
     assert (result.returncode, result.stdout) == (3, "")
     assert result.stderr == f"{TOOL.name}: {config}: unknown key RSYNC_BACKUP_ROT; did you mean RSYNC_BACKUP_ROOT?\n"
     assert sandbox.state() == before
+
+
+def checkout_copy(tmp_path: Path) -> Path:
+    """A git repository holding a copy of the dispatcher, the library and the modules, committed once."""
+    copy = tmp_path / "checkout"
+    shutil.copytree(ROOT / "libexec", copy / "libexec")
+    shutil.copytree(ROOT / "lib", copy / "lib", ignore=shutil.ignore_patterns(".git"))
+    shutil.copy(TOOL, copy / TOOL.name)
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+                 ["tag", "v1.2.3"]):
+        subprocess.run(["git", "-C", str(copy), *args], env=env, check=True, capture_output=True)
+    return copy
+
+
+def test_version_names_the_tag_the_commit_and_its_date_and_a_dirty_tree(tmp_path: Path) -> None:
+    copy = checkout_copy(tmp_path)
+    commit = subprocess.run(["git", "-C", str(copy), "log", "-1", "--format=%h %cs"], capture_output=True,
+                            text=True, check=True).stdout.strip()
+    for flag in ("-V", "--version"):
+        result = subprocess.run([str(copy / TOOL.name), flag], capture_output=True, text=True)
+        assert (result.returncode, result.stdout, result.stderr) == (0, f"{TOOL.name} 1.2.3 ({commit})\n", "")
+    (copy / "lib" / "common.sh").write_text((copy / "lib" / "common.sh").read_text() + "\n")
+    result = subprocess.run([str(copy / TOOL.name), "-V"], capture_output=True, text=True)
+    assert result.stdout == f"{TOOL.name} 1.2.3 ({commit.replace(' ', '-dirty ')})\n"
+    assert re.fullmatch(rf"{TOOL.name} \d+\.\d+\.\d+ \([0-9a-f]{{7,}}(-dirty)? \d{{4}}-\d\d-\d\d\)\n",
+                        subprocess.run([str(TOOL), "-V"], capture_output=True, text=True).stdout)
 
 
 def test_initialise_is_init(sandbox: Sandbox) -> None:
@@ -736,6 +764,9 @@ def test_install_replaces_a_link_and_not_what_it_points_at(tmp_path: Path) -> No
     assert not installed.is_symlink() and checkout.read_bytes() == TOOL.read_bytes()
     result = subprocess.run([str(installed), "list"], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 1 and f"no {CONFIG}" in result.stderr
+    versions = [subprocess.run([str(tool), "-V"], cwd=tmp_path, capture_output=True, text=True).stdout
+                for tool in (installed, TOOL)]
+    assert versions[0] == versions[1] and versions[0].startswith(f"{TOOL.name} ")
 
 
 def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
@@ -1119,7 +1150,8 @@ def help_entries() -> dict[str, tuple[list[str], str]]:
 
 
 def all_options() -> list[str]:
-    return sorted({"-C", "-h", "--help"} | {name for spellings in OPTIONS.values() for name, _ in spellings})
+    return sorted({"-C", "-h", "--help", "-V", "--version"} |
+                  {name for spellings in OPTIONS.values() for name, _ in spellings})
 
 
 def test_the_help_has_the_layout_of_systemctl_help() -> None:

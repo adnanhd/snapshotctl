@@ -16,8 +16,10 @@ PROG=snapshotctl
 CONFIG=.snapshotctl
 IGNORE=.snapshotctlignore
 
-# make install writes its LIBDIR here
+# make install writes its LIBDIR here, and the version of the checkout it
+# installed from
 INSTALLED_MODULE_DIR=""
+INSTALLED_VERSION=""
 
 # Installed, the modules and the library are in LIBDIR; in the source tree
 # the modules are in libexec/ and the library in lib/; a copy made by hand
@@ -55,6 +57,7 @@ COMMANDS=(
 )
 OPTIONS=(
     "-C DIR|Run in DIR"
+    "-V --version|Print the version and commit"
     "-n --dry-run|Report what would be written and write nothing"
     "-m --message TEXT|Keep TEXT with the snapshot as its comment"
     "--expires WHEN|Mark the snapshot safe to delete after WHEN, Nd or YYYY-MM-DD"
@@ -234,8 +237,9 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         -h|--help) usage 0 ;;
+        -V|--version) print_version; exit 0 ;;
         -*)
-            hint=$(spelling_hint "$1" -C -h --help)
+            hint=$(spelling_hint "$1" -C -h --help -V --version)
             die "unknown option '$1'${hint:-; see $PROG --help}" $EXIT_INVALID_ARGS
             ;;
         *) break ;;
