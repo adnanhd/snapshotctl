@@ -490,8 +490,8 @@ def test_storage_names_are_one_to_one_and_short(paths: list[str]) -> None:
 
 
 def test_storage_names_are_the_path_with_double_underscores(sandbox: Sandbox) -> None:
-    assert storage_names("safe_name", ["/home/adhd/test", "/home/adhd/my_dir", "/a/_b", "/a_/b"]) == [
-        "home__adhd__test", "home__adhd__my_dir", "a__%5Fb", "a%5F__b"]
+    assert storage_names("safe_name", ["/srv/data/test", "/srv/data/my_dir", "/a/_b", "/a_/b"]) == [
+        "srv__data__test", "srv__data__my_dir", "a__%5Fb", "a%5F__b"]
     sandbox.run_ok("init")
     assert sandbox.config_value("BACKUP_DIR") == str(sandbox.backups / storage_names("safe_name", [str(sandbox.source)])[0])
 

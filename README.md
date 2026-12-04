@@ -1,11 +1,11 @@
 # snapshotctl
 
-Numbered snapshots of a directory with [rsync](https://rsync.samba.org/), on a local disk: files unchanged since the newest snapshot are hard links to it, so each snapshot is complete and costs only what changed. The shared shell code is the `lib` submodule, [backuplib](https://github.com/adnanhd/backuplib).
+Numbered snapshots of a directory with [rsync](https://rsync.samba.org/), on a local disk: files unchanged since the newest snapshot are hard links to it, so each snapshot is complete and costs only what changed. The shared shell code is the `lib` submodule, backuplib.
 
 ## Install
 
 ```bash
-git clone --recurse-submodules git@github.com:adnanhd/snapshotctl.git
+git clone --recurse-submodules <repository url> snapshotctl
 cd snapshotctl
 make install        # into ~/.local; PREFIX=/usr DESTDIR=pkg for a package
 make test           # pytest and Hypothesis, in scratch directories
@@ -51,10 +51,6 @@ snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n t
 ## Tests
 
 `make test` runs `python3 -m pytest tests`: every run gets its own `HOME`, state, backup root and source tree under `$TMPDIR`. The tests check that `delete` reads back what `list` prints, that `-n` writes nothing, that stdout carries records only, that numbers are given once, and that the help and completions match the code.
-
-## On this machine
-
-The checkout is `~/src/misc/backup/snapshotctl`, installed with `make install` into `~/.local`. The user units `org-snapshot.service` and `org-snapshot.timer` run it every 30 seconds on `~/org/mode.d`: the configuration is `~/.config/snapshotctl/org-mode.d/` (`SOURCE_DIR=~/org/mode.d`, an ignore file that keeps the `.org` files out of dot directories), the snapshots are in `~/.rsync_backups/home__adhd__org__mode.d/`, `create --if-changed` runs under a shared `flock` on `/tmp/org-sync-pulled.lock`, and `list --except-last 20 | delete` keeps 20. `~/.config/snapshotctl/config` sets `RSYNC_BACKUP_ROOT=/data/backup/rsync`, the root `init` uses for a new source.
 
 ## License
 
