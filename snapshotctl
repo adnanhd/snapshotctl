@@ -158,23 +158,40 @@ unlock_sequence() {
 }
 
 # require_snapshot ID...: NUMBERS and NAMES, the number and the name of
-# the snapshot each ID names by its number or its name, once each; dies
-# unless every ID names one
+# the snapshot each ID names by its number or its name, once each; an ID
+# that names none is said on stderr with the nearest snapshot, and the
+# status is then 1
 require_snapshot() {
-    local entries id found
-    local -a missing=()
+    local entries id found status=0
     NUMBERS=() NAMES=()
     entries=$(snapshot_entries)
     for id in "$@"; do
         found=$(ID="$id" LC_ALL=C awk -F '\t' '$1 "" == ENVIRON["ID"] "" || $3 "" == ENVIRON["ID"] "" { print $1 "\t" $3; exit }' <<<"$entries")
         if [ -z "$found" ]; then
-            missing+=("$id")
+            echo "$PROG: no such snapshot: $id$(nearest_snapshot "$id" "$entries")" >&2
+            status=1
         elif [[ " ${NUMBERS[*]} " != *" ${found%%$'\t'*} "* ]]; then
             NUMBERS+=("${found%%$'\t'*}")
             NAMES+=("${found#*$'\t'}")
         fi
     done
-    [ ${#missing[@]} -eq 0 ] || die "no such snapshot: ${missing[*]}"
+    return "$status"
+}
+
+# nearest_snapshot ID ENTRIES: "; did you mean N?" for the snapshot number
+# of ENTRIES nearest in value to the number ID, the smaller of two, or for
+# the name nearest in spelling to any other ID; nothing without one
+nearest_snapshot() {
+    if [[ "$1" =~ ^[0-9]+$ ]]; then
+        ID="$1" LC_ALL=C awk -F '\t' '
+            function gap(a, b) { return a > b ? a - b : b - a }
+            $1 != "" && (best == "" || gap($1, ENVIRON["ID"] + 0) < gap(best, ENVIRON["ID"] + 0)) { best = $1 }
+            END { if (best != "") printf "; did you mean %s?", best }' <<<"$2"
+    else
+        local -a names
+        mapfile -t names < <(cut -f3 <<<"$2")
+        spelling_hint "$1" "${names[@]}"
+    fi
 }
 
 # relink_latest: point data/latest at the newest snapshot, unless it points

@@ -204,13 +204,45 @@ def test_a_wrong_invocation_is_refused_in_one_line_and_changes_nothing(
 
 
 @pytest.mark.parametrize("bad", ["nosuch", "..", ".", "latest", "../data"])
-def test_delete_refuses_an_unknown_id(sandbox: Sandbox, bad: str) -> None:
+def test_delete_says_an_unknown_id_and_deletes_the_others(sandbox: Sandbox, bad: str) -> None:
     sandbox.populate()
-    listed = sandbox.run_ok("list").stdout
+    sandbox.run_ok("create")
+    first, *rest = record_ids(sandbox.run_ok("list").stdout)
     before = sandbox.state()
-    result = sandbox.run("delete", stdin=listed + bad + "\n")
-    assert (result.returncode, result.stdout) == (1, "")
+    alone = sandbox.run("delete", stdin=bad + "\n")
+    assert (alone.returncode, alone.stdout, alone.stderr) == (1, "", f"{TOOL.name}: no such snapshot: {bad}\n")
     assert sandbox.state() == before
+    result = sandbox.run("delete", stdin=f"{first}\n{bad}\n")
+    assert (result.returncode, result.stdout) == (1, "") and f"no such snapshot: {bad}\n" in result.stderr
+    assert record_ids(sandbox.run_ok("list").stdout) == rest and rest
+
+
+def test_a_missing_number_names_the_nearest_and_a_missing_name_the_closest(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    numbers = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(2)]
+    name = sandbox.snapshot(numbers[1]).name
+    typo = name[:-1] + ("1" if name.endswith("0") else "0")
+    for args, says in [(["diff", "99"], f"no such snapshot: 99; did you mean {numbers[1]}?"),
+                       (["restore", "-n", "0"], f"no such snapshot: 0; did you mean {numbers[0]}?"),
+                       (["delete", "-n", typo], f"no such snapshot: {typo}; did you mean {name}?"),
+                       (["delete", "-n", "latest"], "no such snapshot: latest")]:
+        result = sandbox.run(*args)
+        assert (result.returncode, result.stdout, result.stderr) == (1, "", f"{TOOL.name}: {says}\n"), args
+
+
+def test_restore_says_a_path_the_snapshot_lacks_and_restores_the_others(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    for name in ("a.txt", "plain/p.txt"):
+        (sandbox.source / name).write_text("changed\n")
+    before = sandbox.state()
+    alone = sandbox.run("restore", first, "nosuch")
+    assert (alone.returncode, alone.stdout, alone.stderr) == (1, "", f"{TOOL.name}: snapshot {first} has no nosuch\n")
+    assert sandbox.state() == before
+    result = sandbox.run("restore", first, "plain/pp.txt", "a.txt")
+    assert (result.returncode, result.stdout) == (1, "")
+    assert f"{TOOL.name}: snapshot {first} has no plain/pp.txt; did you mean plain/p.txt?\n" in result.stderr
+    assert [(sandbox.source / name).read_text() for name in ("a.txt", "plain/p.txt")] == ["outer\n", "changed\n"]
 
 
 # A typo: arguments, and what the one line on stderr says after the program name; status 2

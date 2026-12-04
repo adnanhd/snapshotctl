@@ -6,8 +6,8 @@ show_help() {
 }
 
 run() {
-    local id="" target="" DRY_RUN=false delete=false path snapshot
-    local -a paths=() options=() sources=()
+    local id="" target="" DRY_RUN=false delete=false path snapshot status=0
+    local -a paths=() options=() sources=() near
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) DRY_RUN=true ;;
@@ -34,7 +34,7 @@ run() {
     # never turns the source back to the settings it had when the snapshot was made
     options=(--exclude="$CONFIG" --exclude="$IGNORE" "${options[@]}")
     enter_repo SOURCE_DIR BACKUP_DIR
-    require_snapshot "$id"
+    require_snapshot "$id" || exit 1
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
     snapshot="$BACKUP_DIR/data/${NAMES[0]}"
     sources=("$snapshot/")
@@ -44,8 +44,17 @@ run() {
         for path in "${paths[@]}"; do
             [[ "/$path/" != */../* ]] || die "'$path' is outside the snapshot." $EXIT_INVALID_ARGS
             path="${path#/}"
-            sources+=("$snapshot/./${path#./}")
+            path="${path#./}"
+            # a path the snapshot lacks is said and the others are restored
+            if [ -e "$snapshot/$path" ] || [ -L "$snapshot/$path" ]; then
+                sources+=("$snapshot/./$path")
+            else
+                mapfile -t near < <(siblings "$snapshot" "${path%/}")
+                echo "$PROG: snapshot ${NUMBERS[0]} has no $path$(spelling_hint "${path%/}" ${near[@]+"${near[@]}"})" >&2
+                status=1
+            fi
         done
+        [ ${#sources[@]} -gt 0 ] || return "$status"
     fi
     if [ "$delete" = true ]; then
         protect_excluded
@@ -55,12 +64,22 @@ run() {
     if [ "$DRY_RUN" = true ]; then
         say "would restore snapshot ${NUMBERS[0]} into $target"
         rsync --dry-run --archive --itemize-changes "${options[@]}" "${sources[@]}" "$target/" >&2
-        return 0
+        return "$status"
     fi
     open_log
     mkdir -p "$target"
     rsync --archive --log-file="$LOG_FILE" "${options[@]}" "${sources[@]}" "$target/"
     say "restored snapshot ${NUMBERS[0]} into $target"
+    return "$status"
+}
+
+# siblings SNAPSHOT PATH: the paths in SNAPSHOT next to PATH, one a line
+siblings() {
+    local parent prefix=""
+    parent=$(dirname -- "$2")
+    [ "$parent" = . ] || prefix="$parent/"
+    [ -d "$1/$parent" ] || return 0
+    find "$1/$parent" -mindepth 1 -maxdepth 1 -printf '%f\n' | awk -v prefix="$prefix" '{ print prefix $0 }'
 }
 
 # protect_excluded: keep rsync --delete off the paths left out of the

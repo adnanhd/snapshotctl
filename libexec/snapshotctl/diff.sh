@@ -18,7 +18,7 @@ run() {
     [ ${#ids[@]} -ge 1 ] && [ ${#ids[@]} -le 2 ] ||
         die "diff takes one or two snapshot ids." $EXIT_INVALID_ARGS
     enter_repo SOURCE_DIR BACKUP_DIR
-    require_snapshot "${ids[@]}"
+    require_snapshot "${ids[@]}" || exit 1
     if [ ${#ids[@]} -eq 2 ]; then
         # one snapshot named twice compares with itself
         compare_trees "$BACKUP_DIR/data/${NAMES[0]}" "$BACKUP_DIR/data/${NAMES[1]:-${NAMES[0]}}"

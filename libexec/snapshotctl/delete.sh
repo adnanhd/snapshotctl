@@ -6,7 +6,7 @@ show_help() {
 }
 
 run() {
-    local i data
+    local i data status=0
     local -a ids=() failed=()
     DRY_RUN=false
     while [ $# -gt 0 ]; do
@@ -21,13 +21,15 @@ run() {
     read_ids "${ids[@]}"
     [ ${#IDS[@]} -gt 0 ] || return 0
     enter_repo BACKUP_DIR
-    require_snapshot "${IDS[@]}"
+    # an id that names no snapshot is said and the others are deleted
+    require_snapshot "${IDS[@]}" || status=1
     if [ "$DRY_RUN" = true ]; then
         for i in "${NUMBERS[@]}"; do
             say "would delete snapshot $i"
         done
-        return 0
+        return "$status"
     fi
+    [ ${#NAMES[@]} -gt 0 ] || return "$status"
     open_log
     data="$BACKUP_DIR/data"
     # A snapshot leaves the listing at once by its rename; what cannot be
@@ -43,4 +45,5 @@ run() {
     done
     relink_latest
     [ ${#failed[@]} -eq 0 ] || die "not deleted in full: ${failed[*]}"
+    return "$status"
 }
