@@ -32,9 +32,9 @@ check
 
 ## Configuration
 
-`init` writes `.snapshotctl` into the source, a bash file the other commands source from the nearest directory at or above the current one: `SOURCE_DIR` and `BACKUP_DIR`, which is `$RSYNC_BACKUP_ROOT/<path as a name>` and holds the snapshots in `data/`. `RSYNC_BACKUP_ROOT` defaults to `/data/backup/rsync` when `/data` is a mount point, else `~/.rsync_backups`.
+`init` writes `.snapshotctl` into the source, a bash file the other commands source from the nearest directory at or above the current one: `SOURCE_DIR` and `BACKUP_DIR`, which is `$RSYNC_BACKUP_ROOT/<path as a name>` and holds the snapshots in `data/`. `RSYNC_BACKUP_ROOT` defaults to the value the file `config` in the config directory sets, else to the data directory. The config, data and state directories are `SNAPSHOTCTL_CONFIG_DIR`, `SNAPSHOTCTL_DATA_DIR` and `SNAPSHOTCTL_STATE_DIR`, else `$XDG_CONFIG_HOME/snapshotctl`, `$XDG_DATA_HOME/snapshotctl` and `$XDG_STATE_HOME/snapshotctl`, else `~/.config/snapshotctl`, `~/.local/share/snapshotctl` and `~/.local/state/snapshotctl`; `snapshotctl list config` prints each with `env`, `xdg` or `default`.
 
-`.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line, a `!` line letting back in what an earlier line left out (`*`, `!*/`, `!*.org` keep only the `.org` files); without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to `~/.local/state/snapshotctl/`.
+`.snapshotctlignore` beside it lists what `create` and `diff` leave out, one gitignore-style pattern a line, a `!` line letting back in what an earlier line left out (`*`, `!*/`, `!*.org` keep only the `.org` files); without it `.cache`, `tmp` and `__pycache__` are left out. `restore --delete` deletes nothing these patterns match. Logs go to the state directory.
 
 ## Examples
 
@@ -54,7 +54,7 @@ snapshotctl list --older 30 | snapshotctl delete -n   # what would go; drop -n t
 
 ## On this machine
 
-The checkout is `~/src/misc/backup/snapshotctl`, installed with `make install` into `~/.local`. The user units `org-snapshot.service` and `org-snapshot.timer` run it every 30 seconds on `~/org/mode.d`: the configuration is `~/.config/snapshotctl/org-mode.d/` (`SOURCE_DIR=~/org/mode.d`, an ignore file that keeps the `.org` files out of dot directories), the snapshots are in `~/.rsync_backups/home__adhd__org__mode.d/`, `create --if-changed` runs under a shared `flock` on `/tmp/org-sync-pulled.lock`, and `list --except-last 20 | delete` keeps 20.
+The checkout is `~/src/misc/backup/snapshotctl`, installed with `make install` into `~/.local`. The user units `org-snapshot.service` and `org-snapshot.timer` run it every 30 seconds on `~/org/mode.d`: the configuration is `~/.config/snapshotctl/org-mode.d/` (`SOURCE_DIR=~/org/mode.d`, an ignore file that keeps the `.org` files out of dot directories), the snapshots are in `~/.rsync_backups/home__adhd__org__mode.d/`, `create --if-changed` runs under a shared `flock` on `/tmp/org-sync-pulled.lock`, and `list --except-last 20 | delete` keeps 20. `~/.config/snapshotctl/config` sets `RSYNC_BACKUP_ROOT=/data/backup/rsync`, the root `init` uses for a new source.
 
 ## License
 

@@ -73,20 +73,13 @@ vanished) keep the snapshot without those files, which rsync names, and
 the status is 0.
 .SH ENVIRONMENT
 .TP
-.B RSYNC_BACKUP_ROOT
-Where
-.B init
-puts the storage; default
-.IR /data/backup/rsync ,
+.BR RSYNC_BACKUP_ROOT ", " SNAPSHOTCTL_CONFIG_DIR ", " _DATA_DIR ", " _STATE_DIR
+The storage root, else as
+.I <config dir>/config
+sets it, else the data dir; the directories, else
+.I $XDG_*_HOME/snapshotctl
 or
-.I ~/.rsync_backups
-when
-.I /data
-is not mounted.
-.TP
-.B XDG_STATE_HOME
-Where the logs go; default
-.IR ~/.local/state .
+.IR ~/.config ", " ~/.local/share ", " ~/.local/state /snapshotctl.
 .SH FILES
 .TP
 .I .snapshotctl
@@ -114,7 +107,7 @@ left out and every other one written
 is stored in
 .IR home__adhd__test .
 .TP
-.I $XDG_STATE_HOME/snapshotctl/<name>.log
+.I <state directory>/<name>.log
 What every writing command did, readable by you only.
 .SH SEE ALSO
 .BR snapshotctl (5),
