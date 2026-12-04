@@ -213,6 +213,45 @@ def test_delete_refuses_an_unknown_id(sandbox: Sandbox, bad: str) -> None:
     assert sandbox.state() == before
 
 
+# A typo: arguments, and what the one line on stderr says after the program name; status 2
+TYPOS = [
+    (["lsit"], "unknown command 'lsit'; did you mean list?"),
+    (["list", "confg"], "list: unknown argument 'confg'; did you mean config?"),
+    (["list", "--expird"], "list: unknown argument '--expird'; did you mean --expired?"),
+]
+
+
+@pytest.mark.parametrize("args, says", TYPOS, ids=[" ".join(case[0]) for case in TYPOS])
+def test_a_typo_of_a_word_names_its_nearest_spelling(populated: Sandbox, args: list[str], says: str) -> None:
+    result = populated.run(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (2, "", f"{TOOL.name}: {says}\n")
+
+
+def test_a_misspelt_key_is_a_configuration_error_naming_the_nearest_key(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    config = sandbox.source / CONFIG
+    config.write_text(config.read_text() + "KEPE=3\n")
+    before = sandbox.state()
+    for args in (["list"], ["list", "config"], ["create"], ["delete", first], ["check"]):
+        result = sandbox.run(*args)
+        assert (result.returncode, result.stdout) == (3, ""), args
+        assert result.stderr == f"{TOOL.name}: {config}: unknown key KEPE; did you mean KEEP?\n", args
+    assert sandbox.state() == before
+
+
+def test_a_misspelt_key_of_the_config_directory_is_a_configuration_error(sandbox: Sandbox) -> None:
+    config = sandbox.home / ".config" / TOOL.name / "config"
+    config.parent.mkdir(parents=True)
+    config.write_text("RSYNC_BACKUP_ROT=/nowhere\n")
+    del sandbox.env["RSYNC_BACKUP_ROOT"]
+    before = sandbox.state()
+    result = sandbox.run("init")
+    assert (result.returncode, result.stdout) == (3, "")
+    assert result.stderr == f"{TOOL.name}: {config}: unknown key RSYNC_BACKUP_ROT; did you mean RSYNC_BACKUP_ROOT?\n"
+    assert sandbox.state() == before
+
+
 def test_initialise_is_init(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise", "-n")
     assert not (sandbox.source / CONFIG).exists()

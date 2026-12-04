@@ -94,6 +94,8 @@ usage() {
 # taken from the environment
 readonly SOURCE_KEYS=(KEEP DEBOUNCE HOLD_LOCK)
 unset -v "${SOURCE_KEYS[@]}"
+# Every key a .snapshotctl may set; enter_repo refuses any other
+readonly CONFIG_KEYS=(SOURCE_DIR BACKUP_DIR "${SOURCE_KEYS[@]}")
 
 # source_key NAME PATTERN: dies with status 3 unless NAME, as the
 # .snapshotctl that enter_repo read sets it, is unset or matches PATTERN
@@ -232,7 +234,10 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         -h|--help) usage 0 ;;
-        -*) die "unknown option '$1'; see $PROG --help" $EXIT_INVALID_ARGS ;;
+        -*)
+            hint=$(spelling_hint "$1" -C -h --help)
+            die "unknown option '$1'${hint:-; see $PROG --help}" $EXIT_INVALID_ARGS
+            ;;
         *) break ;;
     esac
 done
@@ -252,7 +257,10 @@ case "$COMMAND" in
             row="${row#*|}"
             [ "${row%%[ |]*}" != "$COMMAND" ] || break
         done
-        [ -n "$row" ] || die "unknown command '$COMMAND'; see $PROG --help" $EXIT_INVALID_ARGS
+        if [ -z "$row" ]; then
+            hint=$(spelling_hint "$COMMAND" $(printf '%s\n' "${COMMANDS[@]}" | cut -d'|' -f2 | cut -d' ' -f1 | sort -u))
+            die "unknown command '$COMMAND'${hint:-; see $PROG --help}" $EXIT_INVALID_ARGS
+        fi
         source "$MODULE_DIR/$COMMAND.sh"
         ;;
 esac

@@ -164,9 +164,11 @@ A wrong invocation: an unknown command or option, a missing value or
 id, or ids given and piped in together.
 .TP
 .B 3
-The
+A key of
 .I .snapshotctl
-lacks a variable the command needs or gives a key a wrong value.
+or
+.I <config dir>/config
+is missing, unknown or wrong; an unknown key is named with the nearest.
 .PD
 .PP
 Any other status is rsync's.

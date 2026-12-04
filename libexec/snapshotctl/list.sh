@@ -10,6 +10,7 @@ run() {
     if [ "${1:-}" = config ]; then
         shift
         reject_options "list config" "$@"
+        ! REPO_ROOT=$(find_repo_root "$(pwd)" "$CONFIG") || check_keys "$REPO_ROOT/$CONFIG" "${CONFIG_KEYS[@]}"
         tool_dir config record
         tool_dir data record
         tool_dir state record
@@ -26,6 +27,7 @@ run() {
         esac
     done
     set -- "${rest[@]}"
+    LIST_WORDS=(config --expired --surplus)
     parse_select_options "$@"
     enter_repo BACKUP_DIR
     [ "$SELECT_SURPLUS" = false ] || source_key KEEP '^[1-9][0-9]*$'
