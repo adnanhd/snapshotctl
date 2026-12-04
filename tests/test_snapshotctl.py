@@ -4,14 +4,17 @@ are numbered once and for good, and the help and completions say what the
 code does."""
 from __future__ import annotations
 
+import fcntl
 import itertools
 import os
 import pty
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -181,7 +184,7 @@ WRONG = [
     (["list", "--older", "abc"], None, 2, "--older needs a number"),
     (["list", "--first", "-3"], None, 2, "--first needs a number"),
     (["list", "--except-last", "x"], None, 2, "--except-last needs a number"),
-    *[([command, "extra"], None, 2, "'extra'") for command in ("create", "check", "status", "list")],
+    *[([command, "extra"], None, 2, "'extra'") for command in ("create", "check", "status", "list", "watch")],
     (["-C", "{root}/missing", "list"], None, 2, "cannot change into"),
     (["init", "{root}/missing"], None, 2, "is not a directory"),
     (["restore", "--to"], None, 2, "--to needs a directory"),
@@ -511,6 +514,8 @@ def test_storage_goes_under_the_configured_root_else_the_data_directory(sandbox:
 
 
 KINDS = ("config", "data", "state")
+# what list config prints in a source whose .snapshotctl sets none of the keys
+UNSET = "KEEP\t\tunset\nDEBOUNCE\t\tunset\nHOLD_LOCK\t\tunset\n"
 
 
 def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> None:
@@ -524,6 +529,11 @@ def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> N
         f"config\t{sandbox.home}/.config/snapshotctl\tdefault\n"
         f"data\t{sandbox.root}/d\tenv\n"
         f"state\t{sandbox.home}/.local/state/snapshotctl\tdefault\n")
+    sandbox.run_ok("init")
+    assert sandbox.run_ok("list", "config").stdout.endswith(UNSET)
+    set_keys(sandbox, KEEP="20", HOLD_LOCK="/run/a lock")
+    assert sandbox.run_ok("list", "config", cwd=sandbox.source / "plain").stdout.endswith(
+        "KEEP\t20\tsource\nDEBOUNCE\t\tunset\nHOLD_LOCK\t/run/a lock\tsource\n")
 
 
 def test_a_full_run_creates_nothing_under_home(sandbox: Sandbox) -> None:
@@ -542,7 +552,7 @@ def test_a_full_run_creates_nothing_under_home(sandbox: Sandbox) -> None:
         sandbox.run_ok(*args)
     sandbox.run_ok("delete", stdin=sandbox.run_ok("list", "--expired", cwd=inner).stdout, cwd=inner)
     assert first not in record_ids(sandbox.run_ok("list", cwd=inner).stdout)
-    assert sandbox.run_ok("list", "config").stdout == "".join(f"{kind}\t{dirs[kind]}\tenv\n" for kind in KINDS)
+    assert sandbox.run_ok("list", "config").stdout == "".join(f"{kind}\t{dirs[kind]}\tenv\n" for kind in KINDS) + UNSET
     assert Path(sandbox.config_value("BACKUP_DIR")).parent == dirs["data"]
     assert list(dirs["state"].glob("*.log"))
     assert list(sandbox.home.iterdir()) == []
@@ -663,7 +673,7 @@ def test_long_paths_keep_their_names_under_name_max(sandbox: Sandbox) -> None:
 
 MAKE_DIRECTORIES = {"BINDIR": "bin", "LIBDIR": f"lib/{TOOL.name}", "BASH_COMPLETIONS_DIR": "share/bash-completion/completions",
                     "FISH_COMPLETIONS_DIR": "share/fish/vendor_completions.d", "ZSH_COMPLETIONS_DIR": "share/zsh/site-functions",
-                    "MAN1DIR": "share/man/man1", "MAN5DIR": "share/man/man5"}
+                    "MAN1DIR": "share/man/man1", "MAN5DIR": "share/man/man5", "SYSTEMD_USER_DIR": "share/systemd/user"}
 
 
 def make(target: str, prefix: Path, **overrides: str) -> subprocess.CompletedProcess[str]:
@@ -943,7 +953,7 @@ def test_bash_completes_numbers_directories_and_the_paths_in_a_snapshot(sandbox:
              "restore 1 plain/": ["plain/p.txt"], "restore --to /x 1 inner/s": ["inner/sub/"],
              "init ": directories, "init fresh ": [], "-C ": directories, "restore --to ": directories,
              "list --older ": [], "restore --exclude ": [], "create ": [], "check ": [], "list ": ["config"],
-             "list config ": [], "status ": [], f"-C {sandbox.root} restore ": [],
+             "list config ": [], "status ": [], "watch ": [], f"-C {sandbox.root} restore ": [],
              f"-C {sandbox.source}/plain restore ": [first, "2"]}
     for line, offered in cases.items():
         assert bash_completion(sandbox, f"{TOOL.name} {line}") == sorted(offered), line
@@ -956,8 +966,8 @@ def test_fish_completes_numbers_with_dates_directories_and_the_paths_in_a_snapsh
     cases = {"restore ": dated, "delete ": dated, f"delete {first} ": dated, f"diff {first} ": dated,
              f"diff {first} 2 ": [], "restore 1 pl": ["plain/"], "init ": directories, "-C ": directories,
              "restore --to ": directories, "list --older ": [], "list --last ": [], "restore --exclude ": [],
-             "create ": [], "check ": [], "list ": ["config\tPrint each directory snapshotctl keeps"],
-             "list config ": [], "status ": [], f"-C {sandbox.source}/plain restore ": dated}
+             "create ": [], "check ": [], "list ": ["config\tPrint the directories and the source keys"],
+             "list config ": [], "status ": [], "watch ": [], f"-C {sandbox.source}/plain restore ": dated}
     for line, offered in cases.items():
         assert fish_completion(sandbox, f"{TOOL.name} {line}") == offered, line
 
@@ -1330,3 +1340,199 @@ def test_expiry_in_days_is_that_many_days_from_today(days: int) -> None:
         expected = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d")
         assert written == expected
         assert sandbox.run_ok("list", "--expired").stdout == ""
+
+
+UNIT = ROOT / "systemd" / f"{TOOL.name}-watch@.service"
+# a record of watch: the time changes settled, how many, the last path
+CHANGE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\t([1-9]\d*)\t(.+)")
+
+
+def set_keys(box: Sandbox, directory: Path | None = None, **keys: str) -> None:
+    """KEY=value lines appended to the .snapshotctl of DIRECTORY (src)."""
+    with ((directory or box.source) / CONFIG).open("a") as config:
+        config.writelines(f"{key}={shlex.quote(value)}\n" for key, value in keys.items())
+
+
+def changes_seen(stdout: str) -> list[tuple[str, str]]:
+    """The number and the path of each record of watch on STDOUT; any other line fails the test."""
+    seen = []
+    for line in stdout.splitlines():
+        match = CHANGE.fullmatch(line)
+        assert match, f"not a record: {line!r}"
+        seen.append((match.group(2), match.group(3)))
+    return seen
+
+
+def fed_events(box: Sandbox, top: Path, paths: list[str], events: str = "CLOSE_WRITE,CLOSE") -> None:
+    """An inotifywait on the sandbox's PATH that prints EVENTS for each of PATHS under TOP and ends."""
+    feed = box.root / "events"
+    feed.write_bytes(b"".join(os.fsencode(f"{events} {top}/{path}") + b"\0" for path in paths))
+    shim(box, "inotifywait", f"cat {shlex.quote(str(feed))}\n")
+
+
+def test_watch_prints_a_record_per_change_and_with_debounce_one_per_burst(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    paths = ["a.txt", "plain/p.txt", "tab\there", ".cache/x", "a.txt"]
+    fed_events(sandbox, sandbox.source, paths)
+    before = sandbox.state()
+    assert changes_seen(sandbox.run_ok("watch").stdout) == [
+        ("1", "a.txt"), ("1", "plain/p.txt"), ("1", "tab\\there"), ("1", "a.txt")]
+    assert sandbox.state() == before
+    set_keys(sandbox, DEBOUNCE="30")
+    before = sandbox.state()
+    assert changes_seen(sandbox.run_ok("watch", cwd=sandbox.source / "plain").stdout) == [("4", "a.txt")]
+    assert sandbox.state() == before
+
+
+NAMES = st.sampled_from(["a", "b", ".h", "x.org", "y.txt", "z_1"])
+PATTERNS = st.lists(st.sampled_from(["*", "!*/", "!*.org", ".*", "/a/", "b", "!/a/x.org", "*.txt", "a/b", "/b/*",
+                                     "!b/", "x.org", "[ab]", "[!a]*", "?", "**/x.org", "a/**", "a/**/x.org",
+                                     "!z_1", "!.h/"]), max_size=6)
+
+
+@settings(max_examples=60)
+@given(paths=st.lists(st.lists(NAMES, min_size=1, max_size=3).map("/".join), min_size=1, max_size=12, unique=True),
+       patterns=PATTERNS)
+def test_watch_counts_a_change_to_exactly_the_files_create_copies(paths: list[str], patterns: list[str]) -> None:
+    with Sandbox() as box:
+        tree = box.root / "tree"
+        files = [path for path in paths if not any(other.startswith(path + "/") for other in paths)]
+        for path in files:
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (tree / path).write_text(path)
+        box.run_ok("init", cwd=tree)
+        if patterns:
+            (tree / IGNORE).write_text("\n".join(patterns) + "\n")
+        snapshot = box.snapshot(record_ids(box.run_ok("create", cwd=tree).stdout)[0], tree)
+        copied = {str(path.relative_to(snapshot)) for path in snapshot.rglob("*") if path.is_file()}
+        fed_events(box, tree, [str(path.relative_to(tree)) for path in tree.rglob("*") if path.is_file()])
+        assert {path for _, path in changes_seen(box.run_ok("watch", cwd=tree).stdout)} == copied
+
+
+@settings(max_examples=20)
+@given(count=st.integers(0, 7), keep=st.one_of(st.none(), st.integers(1, 9)))
+def test_list_surplus_into_delete_keeps_the_newest_keep_and_with_keep_unset_all(count: int, keep: int | None) -> None:
+    with Sandbox() as box:
+        box.run_ok("init")
+        if keep is not None:
+            set_keys(box, KEEP=str(keep))
+        now = datetime.now(timezone.utc)
+        for number in range(1, count + 1):
+            box.fake_snapshot(now - timedelta(hours=count + 1 - number), number)
+        listed = box.run_ok("list", "--surplus")
+        left = count if keep is None else min(count, keep)
+        assert record_ids(listed.stdout) == [str(number) for number in range(1, count - left + 1)]
+        if keep is not None:
+            assert listed.stdout == box.run_ok("list", "--except-last", str(keep)).stdout
+        box.run_ok("delete", stdin=listed.stdout)
+        assert record_ids(box.run_ok("list").stdout) == [str(number) for number in range(count - left + 1, count + 1)]
+        assert box.run_ok("list", "--surplus").stdout == ""
+
+
+def test_create_waits_for_the_hold_lock_only_with_hold_lock_set(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    lock = sandbox.root / "hold.lock"
+    set_keys(sandbox, HOLD_LOCK=str(sandbox.root / "missing.lock"))
+    sandbox.run_ok("create", "-n")
+    assert not (sandbox.root / "missing.lock").exists()
+    (sandbox.source / CONFIG).write_text((sandbox.source / CONFIG).read_text().replace("missing.lock", "hold.lock"))
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        run = subprocess.Popen([str(TOOL), "create"], cwd=sandbox.source, env=sandbox.env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        time.sleep(1)
+        assert run.poll() is None and sandbox.run_ok("list").stdout == ""
+        (sandbox.source / CONFIG).write_text((sandbox.source / CONFIG).read_text().replace("HOLD_LOCK=", "#HOLD_LOCK="))
+        assert record_ids(sandbox.run_ok("create").stdout) == ["1"]
+        fcntl.flock(held, fcntl.LOCK_UN)
+        assert record_ids(run.communicate(timeout=60)[0]) == ["2"]
+
+
+@pytest.mark.parametrize("key, value, args", [
+    ("KEEP", "0", ["list", "--surplus"]), ("KEEP", "two", ["list", "--surplus"]), ("KEEP", "-1", ["list", "--surplus"]),
+    ("DEBOUNCE", "soon", ["watch"]), ("DEBOUNCE", "-1", ["watch"]), ("DEBOUNCE", "1e3", ["watch"])])
+def test_a_key_with_a_value_it_cannot_take_is_refused(sandbox: Sandbox, key: str, value: str, args: list[str]) -> None:
+    sandbox.run_ok("init")
+    set_keys(sandbox, **{key: value})
+    before = sandbox.state()
+    result = sandbox.run(*args)
+    assert (result.returncode, result.stdout) == (3, "") and f"{key} cannot be '{value}'" in result.stderr
+    assert sandbox.state() == before
+
+
+def unit_command(box: Sandbox, name: str) -> tuple[list[str], Path]:
+    """The ExecStart of the watch unit for the instance NAME as systemd runs
+    it, the tool of the checkout in place of the installed one, and its
+    WorkingDirectory."""
+    settings_ = dict(line.split("=", 1) for line in UNIT.read_text().splitlines() if re.match(r"^\w+=", line))
+    command = settings_["ExecStart"].replace("$$", "$").replace("@BINDIR@", str(ROOT)).replace("%i", name)
+    return shlex.split(command), Path(settings_["WorkingDirectory"].replace("%E", box.env["XDG_CONFIG_HOME"]))
+
+
+def eventually(check: Callable[[], bool], timeout: float = 30) -> bool:
+    """Whether CHECK holds within TIMEOUT seconds."""
+    end = time.monotonic() + timeout
+    while not check():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def watched(top: Path) -> int:
+    """How many watches an inotifywait for TOP holds."""
+    count = 0
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            words = (process / "cmdline").read_bytes().split(b"\0")
+            if not words[0].endswith(b"inotifywait") or os.fsencode(str(top)) not in words:
+                continue
+            count += sum((fd).read_text().count("inotify wd:") for fd in (process / "fdinfo").iterdir())
+        except OSError:
+            continue
+    return count
+
+
+def test_the_unit_snapshots_a_burst_once_an_unchanged_tree_never_and_keeps_keep(sandbox: Sandbox) -> None:
+    """The watch unit for a source in the config directory, KEEP 2 and DEBOUNCE 2 s, long enough for a busy machine."""
+    source = sandbox.home / ".config" / TOOL.name / "notes"
+    source.mkdir(parents=True)
+    (source / CONFIG).write_text(f"SOURCE_DIR={shlex.quote(str(sandbox.source))}\n"
+                                 f"BACKUP_DIR={shlex.quote(str(sandbox.backups / 'notes'))}\n")
+    set_keys(sandbox, source, KEEP="2", DEBOUNCE="2")
+    command, cwd = unit_command(sandbox, "notes")
+    numbers = lambda: record_ids(sandbox.run_ok("-C", str(source), "list").stdout)
+    unit = subprocess.Popen(command, cwd=cwd, env=sandbox.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        directories = 1 + sum(1 for path in sandbox.source.rglob("*") if path.is_dir())
+        top = Path(os.path.realpath(sandbox.source))
+        assert eventually(lambda: numbers() == ["1"] and watched(top) >= directories)
+        for step in range(5):
+            (sandbox.source / "a.txt").write_text(f"step {step}\n")
+        (sandbox.source / "plain" / "new.txt").write_text("new\n")
+        assert eventually(lambda: numbers() == ["1", "2"])
+        (sandbox.source / ".cache").mkdir()
+        (sandbox.source / ".cache" / "x").write_text("left out\n")
+        os.utime(sandbox.source / "a.txt", ns=(0, (sandbox.source / "a.txt").stat().st_mtime_ns))
+        time.sleep(5)
+        assert numbers() == ["1", "2"]
+        for step in range(2):
+            (sandbox.source / "a.txt").write_text(f"burst {step}\n")
+            assert eventually(lambda: numbers()[-1] == str(3 + step))
+        assert eventually(lambda: numbers() == ["3", "4"])
+        assert unit.poll() is None
+    finally:
+        os.killpg(unit.pid, signal.SIGTERM)
+        out, err = unit.communicate(timeout=30)
+    assert record_ids(out) == ["1", "2", "3", "4"]
+    assert "deleted snapshot 1" in err and "deleted snapshot 2" in err
+
+
+def test_install_writes_the_watch_unit_for_the_installed_command(tmp_path: Path) -> None:
+    prefix = tmp_path / "prefix"
+    installed = prefix / "share/systemd/user" / UNIT.name
+    assert make("install", prefix).returncode == 0
+    text = installed.read_text()
+    assert f" {prefix}/bin/{TOOL.name} %i\n" in text and "@BINDIR@" not in text
+    assert make("uninstall", prefix).returncode == 0 and not installed.exists()
