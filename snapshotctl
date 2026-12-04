@@ -44,7 +44,7 @@ usage: snapshotctl [-C <dir>] <command> [<options>]
   create [-n] [-m <text>] [--expires <when>]
                                 copy the source into a new snapshot
   status                        print the source and its storage
-  list [--human-readable] [--older N] [--newer N] [--first N] [--last N]
+  list [--human-readable] [--expired] [--older N] ...
                                 print each snapshot: number, date, size
   delete [-n] [<id>...]         delete the snapshots named or piped in
   restore [-n] [--to <dir>] ... <id> [<path>...]
