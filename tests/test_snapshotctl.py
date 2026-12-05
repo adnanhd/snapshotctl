@@ -441,9 +441,13 @@ def test_create_discards_its_copy_on_an_rsync_error(sandbox: Sandbox) -> None:
 
 
 def fixed_date(box: Sandbox) -> None:
-    """date gives 2030-01-01_000000 for the time in a snapshot's name, the real date otherwise."""
-    shim(box, "date", f'case "$1" in +%Y-%m-%d_%H%M%S) echo 2030-01-01_000000 ;; '
-                      f'*) exec {shutil.which("date")} "$@" ;; esac\n')
+    """date tells the time as 2030-01-01 00:00:00 and counts +N days from it; a given date as the real one does."""
+    real = shutil.which("date")
+    shim(box, "date", f'case "$1" in\n'
+                      f'    +*) exec {real} -d 2030-01-01 "$@" ;;\n'
+                      f'    -d) case "$2" in +*) day="2030-01-01 $2"; shift 2; exec {real} -d "$day" "$@" ;; esac ;;\n'
+                      f'esac\n'
+                      f'exec {real} "$@"\n')
 
 
 def test_create_leaves_a_copy_of_an_earlier_run_alone(sandbox: Sandbox) -> None:
@@ -1447,13 +1451,13 @@ def test_an_ignore_file_with_negations_keeps_only_what_it_lets_back_in(sandbox: 
 
 def test_create_expires_records_the_date_and_list_expired_names_only_passed_ones(sandbox: Sandbox) -> None:
     sandbox.run_ok("init")
+    fixed_date(sandbox)
     past = record_ids(sandbox.run_ok("create", "--expires", "2020-01-01").stdout)[0]
     never = record_ids(sandbox.run_ok("create").stdout)[0]
     future = record_ids(sandbox.run_ok("create", "--expires", "30d").stdout)[0]
     expires = sandbox.data().parent / "expires"
-    in_30_days = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d")
     assert (expires / sandbox.snapshot(past).name).read_text() == "2020-01-01\n"
-    assert (expires / sandbox.snapshot(future).name).read_text() == in_30_days + "\n"
+    assert (expires / sandbox.snapshot(future).name).read_text() == "2030-01-31\n"
     assert not (expires / sandbox.snapshot(never).name).exists()
     assert record_ids(sandbox.run_ok("list", "--expired").stdout) == [past]
     assert record_ids(sandbox.run_ok("list", "--expired", "--last", "5").stdout) == [past]
@@ -1501,10 +1505,10 @@ def test_create_dry_run_with_expires_writes_nothing(sandbox: Sandbox) -> None:
 def test_expiry_in_days_is_that_many_days_from_today(days: int) -> None:
     with Sandbox() as sandbox:
         sandbox.run_ok("init")
+        fixed_date(sandbox)
         number = record_ids(sandbox.run_ok("create", "--expires", f"{days}d").stdout)[0]
         written = (sandbox.data().parent / "expires" / sandbox.snapshot(number).name).read_text().strip()
-        expected = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d")
-        assert written == expected
+        assert written == (datetime(2030, 1, 1) + timedelta(days=days)).strftime("%Y-%m-%d")
         assert sandbox.run_ok("list", "--expired").stdout == ""
 
 
