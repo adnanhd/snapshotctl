@@ -38,7 +38,11 @@ uninstall:
 	rm -f $(DESTDIR)$(MAN5DIR)/$(PROG).5
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/$(UNIT)
 
+# Writes the man pages and the completions from the source and docs/; pandoc renders the man pages from the RST.
+docs:
+	python3 scripts/gen-docs.py
+
 test:
 	python3 -m pytest tests
 
-.PHONY: install uninstall test
+.PHONY: install uninstall docs test
