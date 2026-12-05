@@ -219,12 +219,13 @@ def test_delete_says_an_unknown_id_and_deletes_the_others(sandbox: Sandbox, bad:
 
 def test_a_missing_number_names_the_nearest_and_a_missing_name_the_closest(sandbox: Sandbox) -> None:
     sandbox.run_ok("init")
+    fixed_date(sandbox)
     numbers = [record_ids(sandbox.run_ok("create").stdout)[0] for _ in range(2)]
-    name = sandbox.snapshot(numbers[1]).name
-    typo = name[:-1] + ("1" if name.endswith("0") else "0")
+    # the misspelt name is one edit from the second snapshot's name and two from the first's
     for args, says in [(["diff", "99"], f"no such snapshot: 99; did you mean {numbers[1]}?"),
                        (["restore", "-n", "0"], f"no such snapshot: 0; did you mean {numbers[0]}?"),
-                       (["delete", "-n", typo], f"no such snapshot: {typo}; did you mean {name}?"),
+                       (["delete", "-n", "2_2030-01-01_000001"],
+                        "no such snapshot: 2_2030-01-01_000001; did you mean 2_2030-01-01_000000?"),
                        (["delete", "-n", "latest"], "no such snapshot: latest")]:
         result = sandbox.run(*args)
         assert (result.returncode, result.stdout, result.stderr) == (1, "", f"{TOOL.name}: {says}\n"), args
