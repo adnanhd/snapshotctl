@@ -1314,7 +1314,7 @@ def test_dash_c_runs_as_if_started_in_the_directory(sandbox: Sandbox) -> None:
     assert (result.returncode, result.stdout) == (2, "")
 
 
-def test_the_manual_pages_fit_200_lines_at_80_columns() -> None:
+def test_the_manual_pages_fit_150_lines_at_80_columns() -> None:
     if shutil.which("man") is None:
         pytest.skip("man is not installed")
     pages = sorted((ROOT / "man").glob("*.[15]"))
@@ -1322,7 +1322,7 @@ def test_the_manual_pages_fit_200_lines_at_80_columns() -> None:
     for page in pages:
         rendered = subprocess.run(["man", "-l", str(page)], env={**os.environ, "MANWIDTH": "80", "MANPAGER": "cat"},
                                   capture_output=True, text=True, check=True).stdout
-        assert 0 < len(rendered.splitlines()) <= 200, page.name
+        assert 0 < len(rendered.splitlines()) <= 150, page.name
 
 
 def test_list_shows_the_files_the_size_only_a_snapshot_holds_and_its_note(sandbox: Sandbox) -> None:

@@ -24,30 +24,32 @@ A line that sets a variable other than the ones below ends the command
 with status 3 and names the nearest of them.
 .PP
 These variables are read:
-.TP
+.PD 0
+.TP 12n
 \f[B]BACKUP_DIR\f[R]
 Where the snapshots are kept, in \f[I]data/\f[R].
 Required by every command but \f[B]init\f[R], which sets it to
 \f[I]$RSYNC_BACKUP_ROOT/<name>\f[R].
-.TP
+.TP 12n
 \f[B]SOURCE_DIR\f[R]
 What \f[B]create\f[R] copies, \f[B]diff\f[R] compares and
 \f[B]restore\f[R] restores into, relative to the directory of the file.
 Required by those three; \f[B]init\f[R] sets it to \f[B]./\f[R].
-.TP
+.TP 12n
 \f[B]KEEP\f[R]
 How many of the newest snapshots \f[B]list \-\-surplus\f[R] leaves out,
 a whole number from 1; unset, it keeps them all.
-.TP
+.TP 12n
 \f[B]DEBOUNCE\f[R]
 The seconds without a change after which \f[B]watch\f[R] prints its
 record; unset or 0, it prints one per change.
-.TP
+.TP 12n
 \f[B]HOLD_LOCK\f[R]
 A file, relative to the directory of this one, that \f[B]create\f[R]
 takes a shared lock on, waiting for it, while it reads the source, so
 that it never copies files a writer holding the lock alone has half
 written; the file is made if missing; unset, no lock is taken.
+.PD
 .PP
 When no directory at or above the current one holds the file, the
 command ends with status 1; a file that leaves a required variable
