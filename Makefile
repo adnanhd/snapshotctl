@@ -38,7 +38,8 @@ uninstall:
 	rm -f $(DESTDIR)$(MAN5DIR)/$(PROG).5
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/$(UNIT)
 
-# Writes the man pages and the completions from the source and docs/; pandoc renders the man pages from the RST.
+# Writes the man pages, site/snapshotctl/index.html and the completions from the source and docs/; pandoc renders
+# the pages from the RST.
 docs:
 	python3 scripts/gen-docs.py
 

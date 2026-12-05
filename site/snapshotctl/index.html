@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>snapshotctl(1)</title>
+<style>
+:root { --text: #222; --page: #fdfdfd; --dim: #666; --box: #f2f2f2; --rule: #ddd; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #ddd; --page: #181a1b; --dim: #999; --box: #232527; --rule: #3a3d40; }
+}
+html { background: var(--page); color: var(--text); }
+body { max-width: 46rem; margin: 0 auto; padding: 1rem 1rem 3rem; font: 1rem/1.5 system-ui, sans-serif; overflow-wrap: break-word; }
+header, footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; color: var(--dim); font-size: .875rem; }
+header { padding-bottom: .5rem; border-bottom: 1px solid var(--rule); }
+footer { margin-top: 3rem; padding-top: .5rem; border-top: 1px solid var(--rule); }
+header h1 { margin: 0; font: inherit; }
+h2 { margin: 2rem 0 .5rem; font-size: 1rem; letter-spacing: .05em; }
+h3 { margin: 1.5rem 0 .25rem; font-size: 1rem; }
+p { margin: .5rem 0; }
+dt { margin-top: .75rem; }
+dd { margin: 0 0 0 2rem; }
+dd p { margin: .125rem 0; }
+code, pre { font-family: ui-monospace, monospace; font-size: .875rem; }
+pre { padding: .75rem 1rem; overflow-x: auto; background: var(--box); line-height: 1.4; }
+</style>
+</head>
+<body>
+<header><h1>SNAPSHOTCTL(1)</h1><span>User Commands</span><span>SNAPSHOTCTL(1)</span></header>
+<main>
+<h2 id="name">NAME</h2>
+<p>snapshotctl - numbered rsync snapshots of a directory, unchanged
+files hard-linked</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<p><strong>snapshotctl</strong> [<strong>-C</strong> <em>DIR</em>]
+[<strong>-h</strong>] [<strong>-V</strong>] <em>COMMAND</em>
+[<em>ARG</em> ...]</p>
+<h2 id="description">DESCRIPTION</h2>
+<p><strong>snapshotctl</strong> keeps numbered snapshots of a directory
+on a local disk. <strong>init</strong> makes the directory a backup
+source; <strong>create</strong> copies it into a new snapshot, in which
+the files unchanged since the newest one are hard links to it;
+<strong>list</strong>, <strong>diff</strong> and
+<strong>restore</strong> show what the snapshots hold and bring it back;
+<strong>delete</strong> removes the snapshots you name; and
+<strong>watch</strong> prints a record each time the source's files have
+changed, for the unit of <strong>snapshotctl</strong>(5). A snapshot's
+id is its number, 1, 2, 3 and so on, never given twice. Records go to
+standard output, one per line with tab-separated fields, and messages to
+standard error. Every command that writes takes <strong>-n</strong> to
+only report what it would do. Run it in the backed-up directory or below
+it, or name that with <strong>-C</strong>.</p>
+<h2 id="examples">EXAMPLES</h2>
+<pre><code>snapshotctl init &amp;&amp; snapshotctl create
+snapshotctl restore --to /tmp/old 4 notes.txt
+snapshotctl list --older 30 | snapshotctl delete -n
+snapshotctl list --surplus | snapshotctl delete</code></pre>
+<h2 id="commands">COMMANDS</h2>
+<h3 id="snapshotctl-init--n-path">snapshotctl init [-n] [PATH]</h3>
+<p>Make PATH, or the current directory, a backup source: write its
+.snapshotctl and create its storage under $RSYNC_BACKUP_ROOT. initialise
+is an alias.</p>
+<dl>
+<dt><strong>-n</strong>, <strong>--dry-run</strong></dt>
+<dd>
+<p>Report what would be written and write nothing.</p>
+</dd>
+</dl>
+<h3 id="snapshotctl-status">snapshotctl status</h3>
+<p>Print one record of the backup source here: source, storage, number
+of snapshots, number and date of the newest, and the bytes the storage
+takes.</p>
+<h3 id="snapshotctl-watch">snapshotctl watch</h3>
+<p>Print a record each time changes the ignore file leaves in settle,
+DEBOUNCE seconds after the last or at once with DEBOUNCE unset: time,
+count, last path. Writes nothing; runs until stopped.</p>
+<h3
+id="snapshotctl-create--n--m-text---expires-when---force-full---if-changed">snapshotctl
+create [-n] [-m TEXT] [--expires WHEN] [--force-full]
+[--if-changed]</h3>
+<p>Copy the source into a new snapshot, files unchanged since the newest
+being hard links to it, and print its record. A backup source in a
+parent directory is then snapshotted too. A HOLD_LOCK file is locked
+shared meanwhile.</p>
+<dl>
+<dt><strong>-n</strong>, <strong>--dry-run</strong></dt>
+<dd>
+<p>List on standard error what would be copied.</p>
+</dd>
+<dt><strong>-m</strong>, <strong>--message</strong> TEXT</dt>
+<dd>
+<p>Keep TEXT with the snapshot as its comment.</p>
+</dd>
+<dt><strong>--expires</strong> WHEN</dt>
+<dd>
+<p>Mark the snapshot safe to delete after WHEN: Nd, N days from today,
+or a date YYYY-MM-DD. list --expired names it once that date has passed;
+without --expires a snapshot never expires.</p>
+</dd>
+<dt><strong>--force-full</strong></dt>
+<dd>
+<p>Copy every file instead of hard-linking unchanged ones.</p>
+</dd>
+<dt><strong>--if-changed</strong></dt>
+<dd>
+<p>Make none, and write nothing, when no file was added, removed or
+changed in size or time since the newest.</p>
+</dd>
+</dl>
+<h3
+id="snapshotctl-list---human-readable---expired---surplus---older-n---newer-n---first-n---last-n---except-last-n---cached">snapshotctl
+list [--human-readable] [--expired] [--surplus] [--older N] [--newer N]
+[--first N] [--last N] [--except-last N] [--cached]</h3>
+<p><strong>snapshotctl list config</strong></p>
+<p>One record per snapshot, oldest first: number, date, size, files, the
+size deleting it frees, and its comment. --expired, --surplus and the
+age options select, then --first, --last, then --except-last. Piped into
+delete, --except-last N keeps the newest N, --surplus the newest KEEP,
+and --expired removes the expired ones. config prints the directories
+and the source's keys, with where each came from.</p>
+<dl>
+<dt><strong>--human-readable</strong></dt>
+<dd>
+<p>Sizes in K, M, G, T instead of bytes.</p>
+</dd>
+<dt><strong>--expired</strong></dt>
+<dd>
+<p>Only the snapshots whose create --expires date has passed.</p>
+</dd>
+<dt><strong>--surplus</strong></dt>
+<dd>
+<p>All but the newest KEEP; none with KEEP unset.</p>
+</dd>
+<dt><strong>--older</strong> N</dt>
+<dd>
+<p>Only the snapshots older than N days.</p>
+</dd>
+<dt><strong>--newer</strong> N</dt>
+<dd>
+<p>Only the snapshots newer than N days.</p>
+</dd>
+<dt><strong>--first</strong> N</dt>
+<dd>
+<p>Then only the oldest N.</p>
+</dd>
+<dt><strong>--last</strong> N</dt>
+<dd>
+<p>Then only the newest N.</p>
+</dd>
+<dt><strong>--except-last</strong> N</dt>
+<dd>
+<p>Then all but the newest N.</p>
+</dd>
+<dt><strong>--cached</strong></dt>
+<dd>
+<p>Only number and date, from the cache.</p>
+</dd>
+</dl>
+<h3 id="snapshotctl-delete--n-id...">snapshotctl delete [-n]
+[ID...]</h3>
+<p>Delete the snapshots given by number or name, or else those whose ids
+begin the lines on standard input, as list prints them. Ids and piped
+input together are refused.</p>
+<dl>
+<dt><strong>-n</strong>, <strong>--dry-run</strong></dt>
+<dd>
+<p>Report what would be deleted and delete nothing.</p>
+</dd>
+</dl>
+<h3
+id="snapshotctl-restore--n---to-dir---delete---exclude-pat-id-path...">snapshotctl
+restore [-n] [--to DIR] [--delete] [--exclude PAT] ID [PATH...]</h3>
+<p>Copy snapshot ID, or the given paths in it, back into the source, but
+no .snapshotctl file.</p>
+<dl>
+<dt><strong>-n</strong>, <strong>--dry-run</strong></dt>
+<dd>
+<p>Report what would be copied and write nothing.</p>
+</dd>
+<dt><strong>--to</strong> DIR</dt>
+<dd>
+<p>Restore into DIR instead.</p>
+</dd>
+<dt><strong>--delete</strong></dt>
+<dd>
+<p>Also delete what the snapshot lacks, when the newest snapshot holds
+it unchanged.</p>
+</dd>
+<dt><strong>--exclude</strong> PAT</dt>
+<dd>
+<p>Leave out files matching PAT.</p>
+</dd>
+</dl>
+<h3 id="snapshotctl-diff-id-id2">snapshotctl diff ID [ID2]</h3>
+<p>Print one record per path that differs from snapshot ID to ID2, or to
+the live source: the path, then added, removed or modified. Files are
+compared by content.</p>
+<h3 id="snapshotctl-check">snapshotctl check</h3>
+<p>Print one record per problem: an unreadable snapshot, broken symbolic
+links, what an interrupted create or delete left, a missing or broken
+latest link. Exits with status 1 on all but the links.</p>
+<h2 id="common-options">COMMON OPTIONS</h2>
+<dl>
+<dt><strong>-C</strong> <em>DIR</em></dt>
+<dd>
+<p>Run in DIR.</p>
+</dd>
+<dt><strong>-h</strong>, <strong>--help</strong></dt>
+<dd>
+<p>Show this help.</p>
+</dd>
+<dt><strong>-V</strong>, <strong>--version</strong></dt>
+<dd>
+<p>Print the version and commit.</p>
+</dd>
+</dl>
+<h2 id="exit-status">EXIT STATUS</h2>
+<dl>
+<dt><strong>0</strong></dt>
+<dd>
+<p>Success, also when there was nothing to do.</p>
+</dd>
+<dt><strong>1</strong></dt>
+<dd>
+<p>An error: no backup source, an unknown id or path while the others
+act, a refused restore, a partial delete, or an error check found.</p>
+</dd>
+<dt><strong>2</strong></dt>
+<dd>
+<p>A wrong invocation: an unknown command or option, a missing value or
+id, or ids given and piped in together.</p>
+</dd>
+<dt><strong>3</strong></dt>
+<dd>
+<p>A key of <em>.snapshotctl</em> or <em>&lt;config dir&gt;/config</em>
+is missing, unknown or wrong; an unknown key is named with the
+nearest.</p>
+</dd>
+</dl>
+<p>Any other status is rsync's. In <strong>create</strong>, rsync's
+warnings 23 (files it could not read) and 24 (files that vanished) keep
+the snapshot without those files, which rsync names, and the status is
+0.</p>
+<h2 id="environment">ENVIRONMENT</h2>
+<dl>
+<dt><strong>RSYNC_BACKUP_ROOT</strong>,
+<strong>SNAPSHOTCTL_</strong>{<strong>CONFIG</strong>,<strong>DATA</strong>,<strong>STATE</strong>,<strong>CACHE</strong>}_DIR</dt>
+<dd>
+<p>The storage root, else that of <em>&lt;config dir&gt;/config</em>,
+else the data dir; the directories, else
+<em>$XDG_*_HOME/snapshotctl</em>.</p>
+</dd>
+</dl>
+<h2 id="files">FILES</h2>
+<dl>
+<dt><em>.snapshotctl</em></dt>
+<dd>
+<p>The configuration in a backup source; see
+<strong>snapshotctl</strong>(5).</p>
+</dd>
+<dt><em>$RSYNC_BACKUP_ROOT/&lt;name&gt;/</em></dt>
+<dd>
+<p>The storage of a source:
+<em>data/&lt;N&gt;_&lt;YYYY-MM-DD_HHMMSS&gt;</em> per snapshot,
+<em>data/latest</em> to the newest, <em>sequence</em> with the last
+number given, and in <em>excludes/</em> the patterns each create left
+out, for <strong>restore --delete</strong>. <em>&lt;name&gt;</em> is the
+path, its first <strong>/</strong> left out and the others written
+<strong>__</strong>.</p>
+</dd>
+<dt><em>&lt;state directory&gt;/&lt;name&gt;.log</em></dt>
+<dd>
+<p>What every writing command did, readable by you only.</p>
+</dd>
+<dt><em>&lt;cache directory&gt;/&lt;name&gt;.tsv</em></dt>
+<dd>
+<p>The numbers and dates <strong>list --cached</strong> prints.</p>
+</dd>
+</dl>
+<h2 id="see-also">SEE ALSO</h2>
+<p><strong>snapshotctl</strong>(5), <strong>rsync</strong>(1),
+<strong>archivectl</strong>(1)</p>
+</main>
+<footer><span>snapshotctl</span><span>2026-12-04</span><span>SNAPSHOTCTL(1)</span></footer>
+</body>
+</html>
