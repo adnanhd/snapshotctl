@@ -1599,6 +1599,13 @@ def test_list_surplus_into_delete_keeps_the_newest_keep_and_with_keep_unset_all(
         assert box.run_ok("list", "--surplus").stdout == ""
 
 
+def waits_for_a_lock(path: Path) -> bool:
+    """Whether a process waits for a lock on PATH, as /proc/locks lists it."""
+    status = path.stat()
+    file = f"{os.major(status.st_dev):02x}:{os.minor(status.st_dev):02x}:{status.st_ino} "
+    return any(" -> " in line and file in line for line in Path("/proc/locks").read_text().splitlines())
+
+
 def test_create_waits_for_the_hold_lock_only_with_hold_lock_set(sandbox: Sandbox) -> None:
     sandbox.run_ok("init")
     lock = sandbox.root / "hold.lock"
@@ -1610,7 +1617,7 @@ def test_create_waits_for_the_hold_lock_only_with_hold_lock_set(sandbox: Sandbox
         fcntl.flock(held, fcntl.LOCK_EX)
         run = subprocess.Popen([str(TOOL), "create"], cwd=sandbox.source, env=sandbox.env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        time.sleep(1)
+        assert eventually(lambda: waits_for_a_lock(lock)), "create never waited for the hold lock"
         assert run.poll() is None and sandbox.run_ok("list").stdout == ""
         (sandbox.source / CONFIG).write_text((sandbox.source / CONFIG).read_text().replace("HOLD_LOCK=", "#HOLD_LOCK="))
         assert record_ids(sandbox.run_ok("create").stdout) == ["1"]
