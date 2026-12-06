@@ -899,6 +899,25 @@ def test_install_replaces_a_link_and_not_what_it_points_at(tmp_path: Path) -> No
     assert versions[0] == versions[1] and versions[0].startswith(f"{TOOL.name} ")
 
 
+def test_install_and_uninstall_take_the_prefix_as_written(tmp_path: Path) -> None:
+    prefix = tmp_path / "pre fix ' \" & \\ | %i"  # a space, both quotes, &, a backslash, | and a systemd specifier
+    assert make("install", prefix).returncode == 0
+    installed = prefix / "bin" / TOOL.name
+    result = subprocess.run([str(installed), "list"], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1 and f"no {CONFIG}" in result.stderr
+    versions = [subprocess.run([str(tool), "-V"], cwd=tmp_path, capture_output=True, text=True).stdout
+                for tool in (installed, TOOL)]
+    assert versions[0] == versions[1] and versions[0].startswith(f"{TOOL.name} ")
+    unit = (prefix / "share/systemd/user" / UNIT.name).read_text()
+    line = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
+    # systemd fills in the specifiers, splits the words at quotes and escapes, then turns $$ into $ when it runs them
+    words = shlex.split(re.sub("%(.)", lambda m: {"%": "%", "i": "notes"}[m[1]], line.removeprefix("ExecStart=")))
+    assert [word.replace("$$", "$") for word in words[-2:]] == [str(installed), "notes"]
+    assert [path.name for path in tmp_path.iterdir()] == [prefix.name]
+    assert make("uninstall", prefix).returncode == 0
+    assert [path for path in prefix.rglob("*") if not path.is_dir()] == []
+
+
 def test_restore_delete_keeps_what_is_new_in_an_excluded_directory(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
     ignore = sandbox.source / IGNORE
