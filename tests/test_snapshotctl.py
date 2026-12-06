@@ -246,6 +246,21 @@ def test_restore_says_a_path_the_snapshot_lacks_and_restores_the_others(sandbox:
     assert [(sandbox.source / name).read_text() for name in ("a.txt", "plain/p.txt")] == ["outer\n", "changed\n"]
 
 
+@pytest.mark.parametrize(("near", "far", "typed"), [("d\\tx/a\\tb", "d\\tx/a b", "d\\tx/a\\tbx"),
+                                                    ("d\\\\x/a\\\\b", "d\\\\x/a\\b", "d\\\\x/a\\\\bx")])
+def test_restore_names_the_closest_path_with_its_backslashes_as_written(sandbox: Sandbox, near: str, far: str,
+                                                                        typed: str) -> None:
+    """A folder and a name holding \\t or \\\\ reach the hint as written: the closest path is the one with the same backslashes."""
+    for name in (near, far):
+        (sandbox.source / name).parent.mkdir(parents=True, exist_ok=True)
+        (sandbox.source / name).write_text("x\n")
+    sandbox.run_ok("init")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    result = sandbox.run("restore", "-n", first, typed)
+    assert result.returncode == 1
+    assert f"{TOOL.name}: snapshot {first} has no {typed}; did you mean {near}?\n" in result.stderr
+
+
 # A typo: arguments, and what the one line on stderr says after the program name; status 2
 TYPOS = [
     (["lsit"], "unknown command 'lsit'; did you mean list?"),

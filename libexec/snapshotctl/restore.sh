@@ -79,7 +79,7 @@ siblings() {
     parent=$(dirname -- "$2")
     [ "$parent" = . ] || prefix="$parent/"
     [ -d "$1/$parent" ] || return 0
-    find "$1/$parent" -mindepth 1 -maxdepth 1 -printf '%f\n' | awk -v prefix="$prefix" '{ print prefix $0 }'
+    find "$1/$parent" -mindepth 1 -maxdepth 1 -printf '%f\n' | PREFIX="$prefix" awk '{ print ENVIRON["PREFIX"] $0 }'
 }
 
 # protect_excluded: keep rsync --delete off the paths left out of the
