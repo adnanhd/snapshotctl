@@ -50,7 +50,8 @@ def record_ids(stdout: str) -> list[str]:
 
 
 def changes(stdout: str) -> set[tuple[str, ...]]:
-    return {tuple(line.split("\t")) for line in stdout.splitlines()}
+    """The fields of each line of STDOUT, a line ending at a newline alone, not at a C1 or other separator."""
+    return {tuple(line.split("\t")) for line in stdout.removesuffix("\n").split("\n")} if stdout else set()
 
 
 def expected_selection(ages: list[tuple[int, int]], filters: dict[str, int]) -> list[int]:
@@ -768,6 +769,21 @@ def test_diff_escapes_tab_newline_and_backslash_in_a_path(sandbox: Sandbox) -> N
     expected = {("tab\\tname", "added"), ("new\\nline", "added"), ("back\\\\slash", "added"),
                 ("türkçe ş", "added")}
     assert changes(sandbox.run_ok("diff", first).stdout) == expected
+
+
+# A name, and the path field diff prints for it in folder d: tierctl's escapes, \\ \t \n \r and \xNN for each other
+# control byte and each byte of no UTF-8 character; a dot, star, bracket and C1 character stay as they are
+WRITTEN = [("a.b*c[d", "a.b*c[d"), ("a\\b", "a\\\\b"), ("a\tb", "a\\tb"), ("a\nb", "a\\nb"), ("a\rb", "a\\rb"),
+           ("a\x01b\x7f", "a\\x01b\\x7f"), (os.fsdecode(b"a\xffb"), "a\\xffb"), ("\x85", "\x85")]
+
+
+@pytest.mark.parametrize(("name", "written"), WRITTEN)
+def test_diff_writes_a_path_as_tierctl_writes_a_field(sandbox: Sandbox, name: str, written: str) -> None:
+    sandbox.run_ok("initialise")
+    first = record_ids(sandbox.run_ok("create").stdout)[0]
+    (sandbox.source / "d").mkdir()
+    (sandbox.source / "d" / name).write_text("new\n")
+    assert (f"d/{written}", "added") in changes(sandbox.run_ok("diff", first).stdout)
 
 
 def test_diff_reports_a_change_of_type_as_modified(sandbox: Sandbox) -> None:
