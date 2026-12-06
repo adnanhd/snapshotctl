@@ -39,8 +39,7 @@ files hard-linked</p>
 <h2 id="description">DESCRIPTION</h2>
 <p><strong>snapshotctl</strong> keeps numbered snapshots of a directory
 on a local disk. <strong>init</strong> makes the directory a backup
-source; <strong>create</strong> copies it into a new snapshot, in which
-the files unchanged since the newest one are hard links to it;
+source; <strong>create</strong> copies it into a new snapshot;
 <strong>list</strong>, <strong>diff</strong> and
 <strong>restore</strong> show what the snapshots hold and bring it back;
 <strong>delete</strong> removes the snapshots you name; and
@@ -67,18 +66,19 @@ is an alias.</p>
 <p>Report what would be written and write nothing.</p>
 </dd>
 </dl>
-<h3 id="snapshotctl-status">snapshotctl status</h3>
-<p>Print one record of the backup source here: source, storage, number
-of snapshots, number and date of the newest, and the bytes the storage
-takes.</p>
+<h3 id="snapshotctl-status---human-readable">snapshotctl status
+[--human-readable]</h3>
+<p>Print one record of the source here: source, storage, number of
+snapshots, number and date of the newest, and the bytes the storage
+takes; --human-readable prints them in IEC units in a pipe too.</p>
 <h3 id="snapshotctl-watch">snapshotctl watch</h3>
 <p>Print a record each time changes the ignore file leaves in settle,
 DEBOUNCE seconds after the last or at once with DEBOUNCE unset: time,
 count, last path. Writes nothing; runs until stopped.</p>
 <h3
-id="snapshotctl-create--n--m-text---expires-when---force-full---if-changed">snapshotctl
-create [-n] [-m TEXT] [--expires WHEN] [--force-full]
-[--if-changed]</h3>
+id="snapshotctl-create--n--m-text---expires-when---force-full---if-changed---human-readable">snapshotctl
+create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed]
+[--human-readable]</h3>
 <p>Copy the source into a new snapshot, files unchanged since the newest
 being hard links to it, and print its record. A backup source in a
 parent directory is then snapshotted too. A HOLD_LOCK file is locked
@@ -95,8 +95,7 @@ shared meanwhile.</p>
 <dt><strong>--expires</strong> WHEN</dt>
 <dd>
 <p>Mark the snapshot safe to delete after WHEN: Nd, N days from today,
-or a date YYYY-MM-DD. list --expired names it once that date has passed;
-without --expires a snapshot never expires.</p>
+or a date YYYY-MM-DD; without --expires a snapshot never expires.</p>
 </dd>
 <dt><strong>--force-full</strong></dt>
 <dd>
@@ -106,6 +105,10 @@ without --expires a snapshot never expires.</p>
 <dd>
 <p>Make none, and write nothing, when no file was added, removed or
 changed in size or time since the newest.</p>
+</dd>
+<dt><strong>--human-readable</strong></dt>
+<dd>
+<p>Sizes in IEC units in a pipe too, as 822G.</p>
 </dd>
 </dl>
 <h3
@@ -117,12 +120,12 @@ list [--human-readable] [--expired] [--surplus] [--older N] [--newer N]
 size deleting it frees, and its comment. --expired, --surplus and the
 age options select, then --first, --last, then --except-last. Piped into
 delete, --except-last N keeps the newest N, --surplus the newest KEEP,
-and --expired removes the expired ones. config prints the directories
-and the source's keys, with where each came from.</p>
+and --expired removes the expired ones. config prints the directories,
+HUMAN_READABLE and the source keys, each with its origin.</p>
 <dl>
 <dt><strong>--human-readable</strong></dt>
 <dd>
-<p>Sizes in K, M, G, T instead of bytes.</p>
+<p>Sizes in IEC units in a pipe too, as 822G.</p>
 </dd>
 <dt><strong>--expired</strong></dt>
 <dd>
@@ -249,7 +252,9 @@ the snapshot without those files, which rsync names, and the status is
 <dd>
 <p>The storage root, else that of <em>&lt;config dir&gt;/config</em>,
 else the data dir; the directories, else
-<em>$XDG_*_HOME/snapshotctl</em>.</p>
+<em>$XDG_*_HOME/snapshotctl</em>. That file's
+<strong>HUMAN_READABLE=false</strong> keeps sizes in bytes on a
+terminal.</p>
 </dd>
 </dl>
 <h2 id="files">FILES</h2>

@@ -21,8 +21,7 @@ DESCRIPTION
 ===========
 
 **snapshotctl** keeps numbered snapshots of a directory on a local disk. **init** makes the directory a backup
-source; **create** copies it into a new snapshot, in which the files unchanged since the newest one are hard links to
-it; **list**, **diff** and **restore** show what the snapshots hold and bring it back; **delete** removes the
+source; **create** copies it into a new snapshot; **list**, **diff** and **restore** show what the snapshots hold and bring it back; **delete** removes the
 snapshots you name; and **watch** prints a record each time the source's files have changed, for the unit of
 **snapshotctl**\ (5). A snapshot's id is its number, 1, 2, 3 and so on, never given twice. Records go to standard
 output, one per line with tab-separated fields, and messages to standard error. Every command that writes takes
@@ -54,8 +53,8 @@ $RSYNC_BACKUP_ROOT. initialise is an alias.
 
 .. command status
 
-Print one record of the backup source here: source, storage, number of snapshots, number and date of the newest, and
-the bytes the storage takes.
+Print one record of the source here: source, storage, number of snapshots, number and date of the newest, and the
+bytes the storage takes; --human-readable prints them in IEC units in a pipe too.
 
 .. command watch
 
@@ -74,8 +73,8 @@ backup source in a parent directory is then snapshotted too. A HOLD_LOCK file is
    Keep TEXT with the snapshot as its comment.
 
 **--expires** WHEN
-   Mark the snapshot safe to delete after WHEN: Nd, N days from today, or a date YYYY-MM-DD. list --expired names it
-   once that date has passed; without --expires a snapshot never expires.
+   Mark the snapshot safe to delete after WHEN: Nd, N days from today, or a date YYYY-MM-DD; without --expires a
+   snapshot never expires.
 
 **--force-full**
    Copy every file instead of hard-linking unchanged ones.
@@ -83,15 +82,18 @@ backup source in a parent directory is then snapshotted too. A HOLD_LOCK file is
 **--if-changed**
    Make none, and write nothing, when no file was added, removed or changed in size or time since the newest.
 
+**--human-readable**
+   Sizes in IEC units in a pipe too, as 822G.
+
 .. command list
 
 One record per snapshot, oldest first: number, date, size, files, the size deleting it frees, and its
 comment. --expired, --surplus and the age options select, then --first, --last, then --except-last. Piped into
 delete, --except-last N keeps the newest N, --surplus the newest KEEP, and --expired removes the expired ones.
-config prints the directories and the source's keys, with where each came from.
+config prints the directories, HUMAN_READABLE and the source keys, each with its origin.
 
 **--human-readable**
-   Sizes in K, M, G, T instead of bytes.
+   Sizes in IEC units in a pipe too, as 822G.
 
 **--expired**
    Only the snapshots whose create --expires date has passed.
@@ -182,6 +184,7 @@ ENVIRONMENT
 **RSYNC_BACKUP_ROOT**, **SNAPSHOTCTL\_**\ {\ **CONFIG**,\ **DATA**,\ **STATE**,\ **CACHE**\ }\_DIR
    The storage root, else that of *<config dir>/config*, else the data dir; the directories, else
    *$XDG\_\*\_HOME/snapshotctl*.
+   That file's **HUMAN_READABLE=false** keeps sizes in bytes on a terminal.
 
 FILES
 =====

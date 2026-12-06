@@ -11,10 +11,12 @@ run() {
         shift
         reject_options "list config" "$@"
         ! REPO_ROOT=$(find_repo_root "$(pwd)" "$CONFIG") || check_keys "$REPO_ROOT/$CONFIG" "${CONFIG_KEYS[@]}"
+        human_setting rsync >/dev/null
         tool_dir config record
         tool_dir data record
         tool_dir state record
         tool_dir cache record
+        human_record rsync
         source_keys
         return
     fi
@@ -38,6 +40,7 @@ run() {
     set -- "${rest[@]}"
     LIST_WORDS=(config --expired --surplus --cached)
     parse_select_options "$@"
+    units rsync "$HUMAN"
     enter_repo BACKUP_DIR
     [ "$SELECT_SURPLUS" = false ] || source_key KEEP '^[1-9][0-9]*$'
     snapshot_entries | select_expired | select_surplus | select_records | with_sizes

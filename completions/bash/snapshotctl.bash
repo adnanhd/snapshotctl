@@ -45,9 +45,9 @@ _snapshotctl() {
     if [[ $cur == -* ]]; then
         case $cmd in
             init) _snapshotctl_words -n --dry-run -h --help ;;
-            status) _snapshotctl_words -h --help ;;
+            status) _snapshotctl_words --human-readable -h --help ;;
             watch) _snapshotctl_words -h --help ;;
-            create) _snapshotctl_words -n --dry-run -m --message --expires --force-full --if-changed -h --help ;;
+            create) _snapshotctl_words -n --dry-run -m --message --expires --force-full --if-changed --human-readable -h --help ;;
             list) _snapshotctl_words --human-readable --expired --surplus --older --newer --first --last --except-last --cached -h --help ;;
             delete) _snapshotctl_words -n --dry-run -h --help ;;
             restore) _snapshotctl_words -n --dry-run --to --delete --exclude -h --help ;;

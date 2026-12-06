@@ -7,7 +7,8 @@ show_help() {
 
 run() {
     local entries count number="" date="" size=0
-    reject_options status "$@"
+    human_option status "$@"
+    units rsync "$HUMAN_FLAG"
     enter_repo SOURCE_DIR BACKUP_DIR
     entries=$(snapshot_entries)
     count=$(grep -c . <<<"$entries" || true)
@@ -18,5 +19,5 @@ run() {
         size=$(du -s -b -- "$BACKUP_DIR" 2>/dev/null | cut -f1) || true
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(escaped "$(realpath -m -- "$SOURCE_DIR")")" "$(escaped "$BACKUP_DIR")" \
-        "$count" "$number" "$date" "$size"
+        "$count" "$number" "$date" "$size" | in_units 6
 }

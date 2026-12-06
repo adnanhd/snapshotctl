@@ -11,7 +11,7 @@ show_help() {
 }
 
 run() {
-    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0
+    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0 human=false
     local -a link_dest=() args=("$@")
     MESSAGE="" EXPIRES=""
     while [ $# -gt 0 ]; do
@@ -29,12 +29,15 @@ run() {
                 ;;
             --force-full) FORCE_FULL=true ;;
             --if-changed) IF_CHANGED=true ;;
+            --human-readable) human=true ;;
             -h|--help) show_help ;;
-            *) die "create: unknown argument '$1'" $EXIT_INVALID_ARGS ;;
+            *) die "create: unknown argument '$1'$(spelling_hint "$1" -n --dry-run -m --message --expires \
+                --force-full --if-changed --human-readable -h --help)" $EXIT_INVALID_ARGS ;;
         esac
         shift
     done
     set -- "${args[@]}"
+    units rsync "$human"
     enter_repo SOURCE_DIR BACKUP_DIR
     data="$BACKUP_DIR/data"
     build_exclude_params rsync

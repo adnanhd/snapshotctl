@@ -49,12 +49,12 @@ snapshotctl list --expired | snapshotctl delete           # the ones past their 
 | Command | What it does |
 | --- | --- |
 | `init [-n] [PATH]` | Make PATH, or the current directory, a backup source: write its `.snapshotctl` and create its storage |
-| `status` | One record of the source here: source, storage, number of snapshots, number and date of the newest, bytes the storage takes |
+| `status [--human-readable]` | One record of the source here: source, storage, number of snapshots, number and date of the newest, bytes the storage takes |
 | `watch` | Print a record each time changes that the ignore file leaves in settle: time, count, last path; writes nothing and runs until stopped |
-| `create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed]` | Copy the source into a new snapshot and print its record |
+| `create [-n] [-m TEXT] [--expires WHEN] [--force-full] [--if-changed] [--human-readable]` | Copy the source into a new snapshot and print its record |
 | `list [FILTER...] [--human-readable]` | One record per snapshot, oldest first: number, date, size, files, the size deleting it frees, comment |
 | `list --cached` | The number and date of each snapshot, from the cache, reading no snapshot |
-| `list config` | The config, data, state and cache directories and the source's keys, each with where it came from |
+| `list config` | The config, data, state and cache directories, `HUMAN_READABLE` and the source's keys, each with where it came from |
 | `delete [-n] [ID...]` | Delete the snapshots named, or else those whose ids begin the lines on stdin |
 | `restore [-n] [--to DIR] [--delete] [--exclude PAT] ID [PATH...]` | Copy a snapshot, or paths in it, back into the source, or into DIR |
 | `diff ID [ID2]` | One record per path that differs from snapshot ID to ID2, or to the live source: the path, then `added`, `removed` or `modified` |
@@ -155,8 +155,10 @@ HOLD_LOCK=/tmp/sync.lock
 | `HOLD_LOCK` | `create` reads the source under a shared lock on this file, for a writer that locks it while it writes |
 
 `RSYNC_BACKUP_ROOT` is taken from the environment, else from the file `config` in the config directory, else it is
-the data directory. A line of `.snapshotctl` that sets any other variable, or a key other than `RSYNC_BACKUP_ROOT` in
-`config`, ends the run with status 3 and names the nearest key.
+the data directory. That file may also set `HUMAN_READABLE=false`, which keeps the sizes of `status`, `list` and
+`create` in bytes on a terminal; by default a terminal shows them in IEC units, as `du -h` writes them, and
+`--human-readable` shows them so in a pipe too. A line of `.snapshotctl` that sets any other variable, or a key other
+than these two in `config`, ends the run with status 3 and names the nearest key.
 
 | Directory | Variable | Default |
 | --- | --- | --- |

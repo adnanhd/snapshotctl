@@ -621,12 +621,72 @@ def test_storage_goes_under_the_configured_root_else_the_data_directory(sandbox:
 KINDS = ("config", "data", "state", "cache")
 # what list config prints in a source whose .snapshotctl sets none of the keys
 UNSET = "KEEP\t\tunset\nDEBOUNCE\t\tunset\nHOLD_LOCK\t\tunset\n"
+# what it prints of HUMAN_READABLE while the file config of the config directory sets none
+HUMAN = "HUMAN_READABLE\ttrue\tdefault\n"
+
+
+def on_terminal(box: Sandbox, *args: str) -> str:
+    """TOOL with ARGS in src/ on a terminal, which script gives it: stdout with the terminal's line ends undone, and
+    stderr dropped."""
+    command = shlex.join([str(TOOL), *args]) + " 2>/dev/null"
+    done = subprocess.run(["script", "-qec", command, "/dev/null"], cwd=box.source, env={**box.env, "SHELL": "/bin/sh"},
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.replace("\r\n", "\n")
+
+
+def iec(n: int) -> str:
+    """N bytes as du -h and numfmt --to=iec write them."""
+    return subprocess.run(["numfmt", "--to=iec", str(n)], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_sizes_are_in_iec_units_on_a_terminal_and_with_human_readable(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    (sandbox.source / "big.bin").write_bytes(os.urandom(3_000_000))
+    sandbox.run_ok("create")
+    (sandbox.source / "mid.bin").write_bytes(os.urandom(5000))
+    created = on_terminal(sandbox, "create").rstrip("\n").split("\t")
+    assert created[2].endswith("M") and created[4][-1] in "0123456789K", created
+    for create in (lambda: sandbox.run_ok("create", "--human-readable").stdout, lambda: on_terminal(sandbox, "create")):
+        made = create()
+        assert made == sandbox.run_ok("list", "--human-readable").stdout.splitlines(keepends=True)[-1]
+    sized = ((("status",), (6,)), (("list",), (3, 5)))
+    for args, fields in sized:
+        piped = sandbox.run_ok(*args).stdout
+        units = sandbox.run_ok(*args, "--human-readable").stdout
+        want = "".join("\t".join(iec(int(field)) if n + 1 in fields and field.isdigit() else field
+                                 for n, field in enumerate(line.split("\t"))) + "\n" for line in piped.splitlines())
+        assert units == want and units != piped, args
+        assert on_terminal(sandbox, *args) == units, args
+    config = sandbox.home / ".config" / "snapshotctl" / "config"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("HUMAN_READABLE=false\n")
+    for args, _ in sized:
+        assert on_terminal(sandbox, *args) == sandbox.run_ok(*args).stdout, args
+    assert "\nHUMAN_READABLE\tfalse\tconfig\n" in sandbox.run_ok("list", "config").stdout
+
+
+def test_a_misspelt_human_readable_option_key_or_value_names_the_nearest(sandbox: Sandbox) -> None:
+    sandbox.run_ok("init")
+    for args in (["status", "--human-readabel"], ["list", "--human-readabel"], ["create", "--human-readabel"]):
+        result = sandbox.run(*args)
+        assert (result.returncode, result.stdout) == (2, "") and "did you mean --human-readable?" in result.stderr, args
+    config = sandbox.home / ".config" / "snapshotctl" / "config"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("HUMAN_READABLE=ture\n")
+    result = sandbox.run("list")
+    assert (result.returncode, result.stdout) == (3, "")
+    assert f"{config}: HUMAN_READABLE cannot be 'ture'; did you mean true?" in result.stderr
+    config.write_text("HUMAN_REDABLE=false\n")
+    result = sandbox.run("status")
+    assert (result.returncode, result.stdout) == (3, "")
+    assert f"{config}: unknown key HUMAN_REDABLE; did you mean HUMAN_READABLE?" in result.stderr
 
 
 def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> None:
     listed = sandbox.run_ok("list", "config", cwd=sandbox.root)
     assert listed.stdout == "".join(f"{kind}\t{sandbox.env[f'XDG_{key}_HOME']}/snapshotctl\txdg\n"
-                                    for kind, key in zip(KINDS, ("CONFIG", "DATA", "STATE", "CACHE")))
+                                    for kind, key in zip(KINDS, ("CONFIG", "DATA", "STATE", "CACHE"))) + HUMAN
     for key in ("CONFIG", "DATA", "STATE", "CACHE"):
         del sandbox.env[f"XDG_{key}_HOME"]
     sandbox.env["SNAPSHOTCTL_DATA_DIR"] = str(sandbox.root / "d")
@@ -634,7 +694,7 @@ def test_list_config_prints_each_directory_and_its_source(sandbox: Sandbox) -> N
         f"config\t{sandbox.home}/.config/snapshotctl\tdefault\n"
         f"data\t{sandbox.root}/d\tenv\n"
         f"state\t{sandbox.home}/.local/state/snapshotctl\tdefault\n"
-        f"cache\t{sandbox.home}/.cache/snapshotctl\tdefault\n")
+        f"cache\t{sandbox.home}/.cache/snapshotctl\tdefault\n" + HUMAN)
     sandbox.run_ok("init")
     assert sandbox.run_ok("list", "config").stdout.endswith(UNSET)
     set_keys(sandbox, KEEP="20", HOLD_LOCK="/run/a lock")
@@ -658,7 +718,7 @@ def test_a_full_run_creates_nothing_under_home(sandbox: Sandbox) -> None:
         sandbox.run_ok(*args)
     sandbox.run_ok("delete", stdin=sandbox.run_ok("list", "--expired", cwd=inner).stdout, cwd=inner)
     assert first not in record_ids(sandbox.run_ok("list", cwd=inner).stdout)
-    assert sandbox.run_ok("list", "config").stdout == "".join(f"{kind}\t{dirs[kind]}\tenv\n" for kind in KINDS) + UNSET
+    assert sandbox.run_ok("list", "config").stdout == "".join(f"{kind}\t{dirs[kind]}\tenv\n" for kind in KINDS) + HUMAN + UNSET
     assert Path(sandbox.config_value("BACKUP_DIR")).parent == dirs["data"]
     assert list(dirs["state"].glob("*.log"))
     assert list(sandbox.home.iterdir()) == []
