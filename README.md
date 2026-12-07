@@ -137,8 +137,8 @@ prints `<cache directory>/<name>.tsv`, which the run that read the snapshots las
 
 Runs may overlap, and give what the same runs give one after another. A run that has to wait for another
 says `snapshotctl: waiting for PATH` on stderr. Creates take their numbers one at a time, under the lock of
-`sequence`, which `create -n` reads shared. Under the same lock a create shows its snapshot and a delete hides
-one, each pointing `data/latest` at the newest.
+`sequence`, which `create -n` reads shared. Under the same lock a create shows its snapshot, its comment,
+expiry and excludes written before, and a delete hides one, each pointing `data/latest` at the newest.
 
 ## Configuration
 

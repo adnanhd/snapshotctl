@@ -60,6 +60,30 @@ def waited(result: Result, what: str) -> bool:
     return f"{TOOL.name}: waiting for {what}\n" in result.stderr
 
 
+def outcome(box: Sandbox, args: tuple[str, ...]) -> tuple[int, str]:
+    result = box.run(*args)
+    return result.returncode, result.stdout
+
+
+def readers_see_before_or_after(box: Sandbox, writer: list[str], gate: str, readers: list[list[str]],
+                                copies: int = 4) -> Result:
+    """COPIES of each of READERS at once while WRITER stops at GATE: each exits and prints as it does before the
+    writer or after it. The writer's result."""
+    before = {tuple(args): outcome(box, tuple(args)) for args in readers}
+    writing = start(box, *writer, gate=gate)
+    assert eventually(lambda: reached(box, gate)), "the writer never reached its gate"
+    runs = [(tuple(args), start(box, *args)) for args in readers for _ in range(copies)]
+    settle([run for _, run in runs])
+    open_gate(box, gate)
+    written = finish(writing)
+    assert written.returncode == 0, written.stderr
+    after = {tuple(args): outcome(box, tuple(args)) for args in readers}
+    for args, run in runs:
+        result = finish(run)
+        assert (result.returncode, result.stdout) in (before[args], after[args]), (args, result, before[args], after[args])
+    return written
+
+
 def cache(box: Sandbox) -> Path:
     found = list((box.home / ".cache" / TOOL.name).glob("*.tsv"))
     assert len(found) == 1, found
@@ -146,3 +170,13 @@ def test_latest_is_the_newest_when_a_create_ends_while_a_delete_moves_it(
     assert (removed.returncode, created.returncode) == (0, 0)
     assert os.readlink(sandbox.data() / "latest") == str(sandbox.snapshot(record_ids(created.stdout)[0]))
     assert waited(created, sandbox.config_value("BACKUP_DIR"))
+
+
+def test_a_snapshot_shows_with_its_comment_and_expiry_written(sandbox: Sandbox) -> None:
+    """A create stops where it makes excludes/; lists meanwhile print the snapshots as before it or after it."""
+    sandbox.run_ok("init")
+    sandbox.run_ok("create")
+    shim(sandbox, "mkdir", GATE + f'case "$GATE:$*" in shown:*/excludes) gate ;; esac\n'
+                           f'exec {shutil.which("mkdir")} "$@"\n')
+    readers_see_before_or_after(sandbox, ["create", "--force-full", "-m", "note", "--expires", "2000-01-01"], "shown",
+                                [["list"], ["list", "--expired"]])

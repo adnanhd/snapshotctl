@@ -158,10 +158,7 @@ keep_snapshot() {
         find "$data/.partial-$1" -type d ! -perm -u=rx -exec chmod u+rx {} \; 2>/dev/null || true
         say "snapshot $NUMBER of $REPO_ROOT lacks the files rsync named above (rsync status $2)"
     fi
-    lock_sequence
-    mv -T -- "$data/.partial-$1" "$data/$1"
-    relink_latest
-    unlock_sequence
+    # what list and restore read beside a snapshot is there before it shows
     record_excludes "$1"
     if [ -n "$MESSAGE" ]; then
         mkdir -p "$BACKUP_DIR/comments"
@@ -171,6 +168,10 @@ keep_snapshot() {
         mkdir -p "$BACKUP_DIR/expires"
         printf '%s\n' "$EXPIRES" >"$BACKUP_DIR/expires/$1"
     fi
+    lock_sequence
+    mv -T -- "$data/.partial-$1" "$data/$1"
+    relink_latest
+    unlock_sequence
     say "created snapshot $NUMBER of $REPO_ROOT"
     snapshot_entries | NAME="$1" awk -F '\t' '$3 == ENVIRON["NAME"]' | with_sizes
 }
