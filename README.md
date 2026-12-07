@@ -133,6 +133,12 @@ Each writing command logs what it did to `<state directory>/<name>.log`, readabl
 prints `<cache directory>/<name>.tsv`, which the run that read the snapshots last writes, under the lock
 `.<name>.tsv.lock` beside it.
 
+## Runs at once
+
+Runs may overlap, and give what the same runs give one after another. A run that has to wait for another
+says `snapshotctl: waiting for PATH` on stderr. Creates take their numbers one at a time, under the lock of
+`sequence`, which `create -n` reads shared.
+
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file that every other command reads from the nearest directory

@@ -180,14 +180,23 @@ next_number() {
     NUMBER=$((${top:-0} > last ? ${top:-0} + 1 : last + 1))
 }
 
-# lock_sequence, unlock_sequence: take and give back the lock on
-# BACKUP_DIR/sequence, so that two runs never give out one number
+# lock_sequence [shared], unlock_sequence: take and give back the lock on
+# BACKUP_DIR/sequence, so that two runs never give out one number: for
+# this run alone, or shared with other readers, which take none before
+# the first number is given; a run that has to wait for it says so
 lock_sequence() {
-    exec {SEQUENCE_FD}>>"$BACKUP_DIR/sequence"
-    flock "$SEQUENCE_FD"
+    SEQUENCE_FD=""
+    if [ "${1:-}" = shared ]; then
+        [ -f "$BACKUP_DIR/sequence" ] || return 0
+        hold "$BACKUP_DIR/sequence" "$BACKUP_DIR" shared || die "cannot lock $BACKUP_DIR/sequence."
+    else
+        hold "$BACKUP_DIR/sequence" "$BACKUP_DIR" || die "cannot lock $BACKUP_DIR/sequence."
+    fi
+    SEQUENCE_FD=$HELD
 }
 unlock_sequence() {
-    exec {SEQUENCE_FD}>&-
+    [ -z "${SEQUENCE_FD:-}" ] || release "$SEQUENCE_FD"
+    SEQUENCE_FD=""
 }
 
 # require_snapshot ID...: NUMBERS and NAMES, the number and the name of

@@ -4,6 +4,7 @@ a lone run would not give, and a run that has to wait says so."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -81,3 +82,35 @@ def test_the_run_that_read_the_snapshots_last_writes_the_cache(sandbox: Sandbox)
     assert record_ids(listed.stdout) in (["1", "2", "3"], ["1", "2"])
     assert [line.split("\t")[0] for line in cache(sandbox).read_text().splitlines()] == ["1", "2"]
     assert waited(deleted, str(cache(sandbox)))
+
+
+def test_creates_at_once_take_numbers_in_turn_and_say_they_wait(sandbox: Sandbox) -> None:
+    """The first of eight creates stops while it holds the sequence; the others wait for it, saying so."""
+    sandbox.run_ok("init")
+    shim(sandbox, "mkdir", GATE + f'case "$GATE:$*" in number:*.partial-*) gate ;; esac\n'
+                           f'exec {shutil.which("mkdir")} "$@"\n')
+    runs = [start(sandbox, "create", gate="number") for _ in range(8)]
+    assert eventually(lambda: reached(sandbox, "number"))
+    settle(runs, 2)
+    open_gate(sandbox, "number")
+    results = [finish(run) for run in runs]
+    assert [result.returncode for result in results] == [0] * 8
+    assert sorted(int(record_ids(result.stdout)[0]) for result in results) == list(range(1, 9))
+    assert any(waited(result, sandbox.config_value("BACKUP_DIR")) for result in results)
+
+
+def test_a_dry_run_create_names_no_number_given_before(sandbox: Sandbox) -> None:
+    """The newest snapshot deleted each round, the sequence alone holds the last number, which create -n reads
+    while a create writes it."""
+    sandbox.run_ok("init")
+    for _ in range(3):
+        sandbox.run_ok("create")
+    sandbox.run_ok("delete", "3")
+    for _ in range(10):
+        given = int((sandbox.data().parent / "sequence").read_text())
+        runs = [start(sandbox, "create")] + [start(sandbox, "create", "-n") for _ in range(4)]
+        results = [finish(run) for run in runs]
+        assert [result.returncode for result in results] == [0] * 5
+        named = [int(re.findall(r"would create snapshot (\d+)", result.stderr)[0]) for result in results[1:]]
+        assert all(number > given for number in named), (given, named)
+        sandbox.run_ok("delete", record_ids(results[0].stdout)[0])

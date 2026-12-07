@@ -49,7 +49,9 @@ run() {
     elif [ "$IF_CHANGED" = true ] && unchanged_since_latest; then
         [ "$DRY_RUN" = false ] || say "nothing changed since the newest snapshot of $REPO_ROOT, so none would be made"
     elif [ "$DRY_RUN" = true ]; then
+        lock_sequence shared
         next_number
+        unlock_sequence
         set_link_dest
         say "would create snapshot $NUMBER of $REPO_ROOT"
         [ -z "$EXPIRES" ] || say "it would expire after $EXPIRES"
