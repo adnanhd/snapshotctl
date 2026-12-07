@@ -859,25 +859,25 @@ def bash(tool: Tool) -> str:
     fn = "_" + re.sub(r"\W", "_", tool.prog)
     gl = " ".join(n for o in tool.global_opts for n in o.names)
     out = ["# bash completion for " + tool.prog, f"# {NOTE}", "", f"{fn}() {{",
-           '    local cur=${COMP_WORDS[COMP_CWORD]}', "    COMPREPLY=()"]
+           '    local cur=${COMP_WORDS[COMP_CWORD]} w', "    COMPREPLY=()"]
     if tool.commands:
         out += ['    local i cmd=""', "    for ((i = 1; i < COMP_CWORD; i++)); do",
                 '        [[ ${COMP_WORDS[i]} != -* ]] && { cmd=${COMP_WORDS[i]}; break; }', "    done",
                 '    if [[ -z $cmd ]]; then',
-                f'        COMPREPLY=($(compgen -W "{" ".join(c.name for c in tool.commands)} {gl}" -- "$cur"))',
+                f'        for w in {" ".join(c.name for c in tool.commands)} {gl}; do [[ $w == "$cur"* ]] && COMPREPLY+=("$w"); done',
                 "        return", "    fi", '    case $cmd in']
         for c in tool.commands:
             ws = " ".join(n for o in comp_opts(tool, c) for n in o.names)
-            out.append(f'        {c.name}) COMPREPLY=($(compgen -W "{ws} {gl}" -- "$cur")) ;;')
+            out.append(f'        {c.name}) for w in {ws} {gl}; do [[ $w == "$cur"* ]] && COMPREPLY+=("$w"); done ;;')
         out.append("    esac")
     else:
         pg = positional_glob(tool)
         if pg:
             out += ['    if [[ $COMP_CWORD -eq 1 ]]; then', "        local f v=()",
                     f'        for f in "$HOME/{pg[0]}"/*{pg[1]}; do [[ -e $f ]] && v+=("$(basename "$f" {pg[1]})"); done',
-                    f'        COMPREPLY=($(compgen -W "${{v[*]}} {gl}" -- "$cur"))', "    fi"]
+                    f'        for w in "${{v[@]}}" {gl}; do [[ $w == "$cur"* ]] && COMPREPLY+=("$w"); done', "    fi"]
         elif gl:
-            out.append(f'    [[ $COMP_CWORD -eq 1 ]] && COMPREPLY=($(compgen -W "{gl}" -- "$cur"))')
+            out.append(f'    [[ $COMP_CWORD -eq 1 ]] && for w in {gl}; do [[ $w == "$cur"* ]] && COMPREPLY+=("$w"); done')
     out += ["}", "", f"complete {'-o default ' if tool.commands else ''}-F {fn} {tool.prog}", ""]
     return "\n".join(out)
 
@@ -1054,7 +1054,10 @@ def table_fish(t: Table) -> str:
            "    set -l dir .",
            "    set -l tokens (commandline -opc)",
            "    for i in (seq 2 (math (count $tokens) - 1))",
-           "        test \"$tokens[$i]\" = -C; and set dir (string replace -r '^~' -- $HOME $tokens[(math $i + 1)])",
+           "        if test \"$tokens[$i]\" = -C  # ~ as HOME, which no replacement reads",
+           "            set dir $tokens[(math $i + 1)]",
+           "            string match -q -- '~*' $dir; and set dir $HOME(string sub -s 2 -- $dir)",
+           "        end",
            "    end",
            f"    command {t.prog} -C $dir $argv </dev/null 2>/dev/null | cut -f1,2",
            "end", "",
@@ -1083,16 +1086,19 @@ def table_bash(t: Table) -> str:
     others = [n for n in valued if n not in dirs]
     out = [f"# bash completion for {t.prog}", f"# {NOTE}", "",
            f"# The directories, the words given, or the first fields of the records {t.prog} ARGS prints in the -C",
-           "# directory of the command line, that begin with cur",
+           "# directory of the command line, that begin with cur; the lines of stdin that do, as written",
            f"{fn}_dirs() {{",
            '    mapfile -t COMPREPLY < <(compgen -d -- "$cur")',
            "    compopt -o filenames 2>/dev/null",
            "}",
            f"{fn}_words() {{",
-           '    mapfile -t COMPREPLY < <(compgen -W "$*" -- "$cur")',
+           f"    {fn}_matching < <(printf '%s\\n' \"$@\")",
            "}",
            f"{fn}_records() {{",
-           f'    mapfile -t COMPREPLY < <(compgen -W "$({t.prog} -C "$dir" "$@" </dev/null 2>/dev/null | cut -f1)" -- "$cur")',
+           f'    {fn}_matching < <({t.prog} -C "$dir" "$@" </dev/null 2>/dev/null | cut -f1)',
+           "}",
+           f"{fn}_matching() {{",
+           '    mapfile -t COMPREPLY < <(CUR=$cur LC_ALL=C awk \'length($0) && substr($0, 1, length(ENVIRON["CUR"])) == ENVIRON["CUR"]\')',
            "}", "",
            f"{fn}() {{",
            '    local line=${COMP_LINE:0:COMP_POINT} cur previous word cmd="" value="" dir=. n',
@@ -1105,7 +1111,7 @@ def table_bash(t: Table) -> str:
            "    # the -C directory, the command, then its operands before cur; option values left out",
            '    for word in "${words[@]:1:${#words[@]}-2}"; do',
            '        if [ -n "$value" ]; then',
-           '            [ "$value" != -C ] || dir=${word/#\\~/$HOME}',
+           '            [ "$value" != -C ] || dir=${word/#\\~/"$HOME"}',
            '            value=""',
            f'        elif [[ " {" ".join(valued)} " == *" $word "* ]]; then',
            "            value=$word",
