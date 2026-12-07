@@ -6,7 +6,7 @@ show_help() {
 }
 
 run() {
-    local i data status=0
+    local i data moved status=0
     local -a ids=() failed=()
     DRY_RUN=false
     while [ $# -gt 0 ]; do
@@ -32,10 +32,18 @@ run() {
     [ ${#NAMES[@]} -gt 0 ] || return "$status"
     open_log
     data="$BACKUP_DIR/data"
-    # A snapshot leaves the listing at once by its rename; what cannot be
-    # removed afterwards stays as data/.deleting-NAME, which check reports.
+    # A snapshot leaves the listing at once by its rename, data/latest moving
+    # on with it under the sequence lock; what cannot be removed afterwards
+    # stays as data/.deleting-NAME, which check reports.
     for i in "${!NAMES[@]}"; do
-        if mv -T -- "$data/${NAMES[i]}" "$data/.deleting-${NAMES[i]}" && remove_tree "$data/.deleting-${NAMES[i]}"; then
+        lock_sequence
+        moved=false
+        if mv -T -- "$data/${NAMES[i]}" "$data/.deleting-${NAMES[i]}"; then
+            moved=true
+            relink_latest
+        fi
+        unlock_sequence
+        if [ "$moved" = true ] && remove_tree "$data/.deleting-${NAMES[i]}"; then
             rm -f -- "$BACKUP_DIR/excludes/${NAMES[i]}" "$BACKUP_DIR/comments/${NAMES[i]}" "$BACKUP_DIR/expires/${NAMES[i]}"
             say "deleted snapshot ${NUMBERS[i]}"
         else
@@ -43,7 +51,6 @@ run() {
             say "could not delete all of snapshot ${NUMBERS[i]}"
         fi
     done
-    relink_latest
     # the cache of the completions loses the deleted snapshots
     snapshot_entries >/dev/null
     [ ${#failed[@]} -eq 0 ] || die "not deleted in full: ${failed[*]}"

@@ -236,16 +236,16 @@ nearest_snapshot() {
     fi
 }
 
-# relink_latest: point data/latest at the newest snapshot, unless it points
-# at one, or remove it when there is none
+# relink_latest: point data/latest at the newest snapshot, or remove it
+# when there is none; its caller holds the sequence lock, so that creates
+# and deletes at once leave it on the newest
 relink_latest() {
     local latest="$BACKUP_DIR/data/latest" newest
-    [ ! -d "$latest" ] || return 0
     newest=$(snapshot_entries | tail -n 1 | cut -f3)
-    if [ -n "$newest" ]; then
-        ln -sfn "$BACKUP_DIR/data/$newest" "$latest"
-    else
-        rm -f "$latest"
+    if [ -z "$newest" ]; then
+        rm -f -- "$latest"
+    elif [ "$(readlink -- "$latest")" != "$BACKUP_DIR/data/$newest" ]; then
+        ln -sfn -- "$BACKUP_DIR/data/$newest" "$latest"
     fi
 }
 

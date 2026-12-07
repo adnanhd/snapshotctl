@@ -158,8 +158,10 @@ keep_snapshot() {
         find "$data/.partial-$1" -type d ! -perm -u=rx -exec chmod u+rx {} \; 2>/dev/null || true
         say "snapshot $NUMBER of $REPO_ROOT lacks the files rsync named above (rsync status $2)"
     fi
+    lock_sequence
     mv -T -- "$data/.partial-$1" "$data/$1"
-    ln -sfn "$data/$1" "$data/latest"
+    relink_latest
+    unlock_sequence
     record_excludes "$1"
     if [ -n "$MESSAGE" ]; then
         mkdir -p "$BACKUP_DIR/comments"

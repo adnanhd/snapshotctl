@@ -10,6 +10,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 from conftest import Result, Sandbox, TOOL
 from test_snapshotctl import eventually, record_ids, shim
 
@@ -114,3 +116,33 @@ def test_a_dry_run_create_names_no_number_given_before(sandbox: Sandbox) -> None
         named = [int(re.findall(r"would create snapshot (\d+)", result.stderr)[0]) for result in results[1:]]
         assert all(number > given for number in named), (given, named)
         sandbox.run_ok("delete", record_ids(results[0].stdout)[0])
+
+
+def test_latest_is_the_newest_when_creates_end_out_of_turn(sandbox: Sandbox) -> None:
+    """Three creates at once, the copy of snapshot N taking longer the smaller N is, so that 3 ends first."""
+    sandbox.run_ok("init")
+    shim(sandbox, "rsync", 'for arg; do case "$arg" in *.partial-1_*) sleep 2.4 ;; *.partial-2_*) sleep 1.2 ;; esac; done\n'
+                           f'exec {shutil.which("rsync")} "$@"\n')
+    results = [finish(run) for run in [start(sandbox, "create") for _ in range(3)]]
+    assert [result.returncode for result in results] == [0] * 3
+    assert os.readlink(sandbox.data() / "latest") == str(sandbox.snapshot("3"))
+
+
+@pytest.mark.parametrize("snapshots, deleted, step, target", [(3, "3", "ln", "*/data/2_*"), (1, "1", "rm", "*/data/latest")])
+def test_latest_is_the_newest_when_a_create_ends_while_a_delete_moves_it(
+        sandbox: Sandbox, snapshots: int, deleted: str, step: str, target: str) -> None:
+    """A delete of the newest stops before STEP points latest at the next newest or removes it, none being left;
+    a create meanwhile ends, so latest points at its snapshot."""
+    sandbox.run_ok("init")
+    for _ in range(snapshots):
+        sandbox.run_ok("create")
+    shim(sandbox, step, GATE + f'case "$GATE:$*" in relink:{target}) gate ;; esac\nexec {shutil.which(step)} "$@"\n')
+    deleting = start(sandbox, "delete", deleted, gate="relink")
+    assert eventually(lambda: reached(sandbox, "relink"))
+    creating = start(sandbox, "create")
+    settle([creating])
+    open_gate(sandbox, "relink")
+    removed, created = finish(deleting), finish(creating)
+    assert (removed.returncode, created.returncode) == (0, 0)
+    assert os.readlink(sandbox.data() / "latest") == str(sandbox.snapshot(record_ids(created.stdout)[0]))
+    assert waited(created, sandbox.config_value("BACKUP_DIR"))
