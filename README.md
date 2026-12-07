@@ -130,7 +130,8 @@ and the others written `__`, as `srv__data__papers` for `/srv/data/papers`:
 | `excludes/` | The patterns each `create` left out, for `restore --delete` |
 
 Each writing command logs what it did to `<state directory>/<name>.log`, readable by you only. `list --cached`
-prints `<cache directory>/<name>.tsv`.
+prints `<cache directory>/<name>.tsv`, which the run that read the snapshots last writes, under the lock
+`.<name>.tsv.lock` beside it.
 
 ## Configuration
 

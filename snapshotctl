@@ -114,10 +114,18 @@ source_key() {
 NUMBERED='^[1-9][0-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]$'
 
 # snapshot_entries: "number<TAB>date<TAB>name" of every snapshot, by
-# number, the date YYYY-MM-DD HH:MM:SS; cache_entries keeps them
+# number, the date YYYY-MM-DD HH:MM:SS; but for a dry run, read under the
+# lock of the cache and kept there by cache_entries, so that of runs at
+# once the one that read the snapshots last writes the cache
 snapshot_entries() {
-    local entries
+    local entries file fd=""
     [ -d "$BACKUP_DIR/data" ] || return 0
+    if [ "${DRY_RUN:-false}" = false ]; then
+        file=$(cache_file)
+        mkdir -p -- "$(dirname -- "$file")"
+        hold "$(dirname -- "$file")/.$(basename -- "$file").lock" "$file" || die "cannot lock $file."
+        fd=$HELD
+    fi
     entries=$(find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort |
         LC_ALL=C awk -v OFS='\t' -v numbered="$NUMBERED" '
             $0 ~ numbered {
@@ -126,7 +134,10 @@ snapshot_entries() {
                 print n, substr(d, 1, 10) " " substr(d, 12, 2) ":" substr(d, 14, 2) ":" substr(d, 16, 2), $0
             }' |
         LC_ALL=C sort -t "$(printf '\t')" -k1,1n)
-    cache_entries "$entries"
+    if [ -n "$fd" ]; then
+        cache_entries "$file" "$entries"
+        release "$fd"
+    fi
     [ -z "$entries" ] || printf '%s\n' "$entries"
 }
 
@@ -136,19 +147,15 @@ cache_file() {
     printf '%s/%s.tsv\n' "$(tool_dir cache)" "$(safe_name "$(realpath -ms -- "$BACKUP_DIR")")"
 }
 
-# cache_entries ENTRIES: write the number and date of the snapshot entries
-# ENTRIES to the cache file when they differ from what it holds; a dry run
-# writes nothing
+# cache_entries FILE ENTRIES: write the number and date of the snapshot
+# entries ENTRIES to the cache FILE when they differ from what it holds
 cache_entries() {
-    local file text tmp
-    [ "${DRY_RUN:-false}" = false ] || return 0
-    file=$(cache_file)
-    text=$(cut -f1,2 <<<"$1")
-    [ "$(cat -- "$file" 2>/dev/null)" != "$text" ] || return 0
-    mkdir -p -- "$(dirname -- "$file")"
-    tmp=$(mktemp -- "$file.XXXXXX")
+    local text tmp
+    text=$(cut -f1,2 <<<"$2")
+    [ "$(cat -- "$1" 2>/dev/null)" != "$text" ] || return 0
+    tmp=$(mktemp -- "$1.XXXXXX")
     [ -z "$text" ] || printf '%s\n' "$text" >"$tmp"
-    mv -f -- "$tmp" "$file"
+    mv -f -- "$tmp" "$1"
 }
 
 # last_number: the last number a snapshot was given, kept in BACKUP_DIR/sequence; 0 before the first
