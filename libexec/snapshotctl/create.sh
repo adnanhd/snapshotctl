@@ -11,7 +11,7 @@ show_help() {
 }
 
 run() {
-    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0 human=false NEWEST="" LATEST_FD=""
+    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name copy status=0 parent=0 human=false NEWEST="" LATEST_FD=""
     local -a link_dest=() args=("$@")
     MESSAGE="" EXPIRES=""
     while [ $# -gt 0 ]; do
@@ -69,6 +69,9 @@ run() {
         name="${NUMBER}_$(date '+%Y-%m-%d_%H%M%S')"
         printf '%s\n' "$NUMBER" >"$BACKUP_DIR/sequence"
         mkdir -- "$data/.partial-$name"
+        # locked while this run makes it, the copy is no leftover to check
+        hold_dir "$data/.partial-$name" "$data/.partial-$name" || die "cannot lock $data/.partial-$name."
+        copy=$HELD
         unlock_sequence
         set_link_dest
         rsync --archive "$EXACT_TIMES" --log-file="$LOG_FILE" "${link_dest[@]}" "${EXCLUDE_PARAMS[@]}" \
@@ -83,6 +86,7 @@ run() {
             remove_tree "$data/.partial-$name" || say "could not remove all of $data/.partial-$name"
             say "snapshot $NUMBER of $REPO_ROOT failed (rsync status $status), so none is kept"
         fi
+        release "$copy"
     fi
     release_source
     [ -z "$LATEST_FD" ] || release "$LATEST_FD"
@@ -173,9 +177,9 @@ keep_snapshot() {
     lock_sequence
     mv -T -- "$data/.partial-$1" "$data/$1"
     relink_latest
-    unlock_sequence
     say "created snapshot $NUMBER of $REPO_ROOT"
     snapshot_entries | NAME="$1" awk -F '\t' '$3 == ENVIRON["NAME"]' | with_sizes
+    unlock_sequence
 }
 
 # record_excludes NAME: keep the patterns left out of snapshot NAME in

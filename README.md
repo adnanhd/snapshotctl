@@ -145,6 +145,11 @@ shared, and `create` and `restore --delete` the newest, so that a snapshot is no
 delete that waited for another of the same snapshot finds it gone and says `no such snapshot`, as it would
 after that delete.
 
+`list`, `status` and `check` read the snapshots under the shared lock of `sequence`, so that none shows or goes
+meanwhile. The copy a create makes and the snapshot a delete removes stay locked while that run lasts: these
+readers leave them out, `check` reporting only what an interrupted run left, and a file is then a snapshot's own
+when no other directory of `data/` holds it.
+
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file that every other command reads from the nearest directory

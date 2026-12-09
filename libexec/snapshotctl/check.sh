@@ -6,10 +6,14 @@ show_help() {
 }
 
 run() {
-    local data number name broken count=0 errors=0
+    local data number name broken live count=0 errors=0
     reject_options check "$@"
     enter_repo BACKUP_DIR
     data="$BACKUP_DIR/data"
+    # under the sequence lock no snapshot shows or goes and latest stays;
+    # what a create or a delete still running holds is no leftover
+    lock_sequence shared
+    live=$(live_copies)
     while IFS=$'\t' read -r number _ name; do
         count=$((count + 1))
         if [ ! -r "$data/$name" ] || [ ! -x "$data/$name" ]; then
@@ -23,6 +27,7 @@ run() {
         fi
     done < <(snapshot_entries)
     while IFS= read -r name; do
+        ! listed "$name" "$live" || continue
         case "$name" in
             .partial-*) printf '%s\tincomplete\n' "$name" ;;
             .deleting-*) printf '%s\tpartly-deleted\n' "$name" ;;
@@ -38,6 +43,7 @@ run() {
     elif [ "$count" -gt 0 ] && [ ! -L "$data/latest" ]; then
         printf 'latest\tmissing\n'
     fi
+    unlock_sequence
     say "checked $count snapshots, $errors errors"
     [ "$errors" -eq 0 ]
 }

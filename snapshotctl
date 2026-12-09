@@ -300,6 +300,45 @@ relink_latest() {
     fi
 }
 
+# live_copies: the hidden directories of data/ that a create or a delete
+# still running holds locked, the copy it makes or the snapshot it
+# removes, one name a line; a run that reads the snapshots under the
+# sequence lock leaves them out, since no other can start meanwhile
+live_copies() {
+    local name
+    [ -d "$BACKUP_DIR/data" ] || return 0
+    while IFS= read -r -d '' name; do
+        ! in_use "$BACKUP_DIR/data/$name" || printf '%s\n' "$name"
+    done < <(find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d -name '.*' -printf '%f\0')
+}
+
+# in_use DIR: whether a run holds the directory DIR locked, or DIR is gone
+in_use() {
+    local fd
+    { exec {fd}<"$1"; } 2>/dev/null || { [ ! -e "$1" ]; return; }
+    if flock -n --shared "$fd"; then
+        exec {fd}<&-
+        return 1
+    fi
+    exec {fd}<&-
+}
+
+# listed NAME LINES: whether NAME is one of the lines LINES
+listed() {
+    [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+# shared_inodes LIVE: the inodes that two files or more of data/ hold, one
+# a line, what the directories named in LIVE hold left out
+shared_inodes() {
+    local name
+    local -a dirs=()
+    while IFS= read -r -d '' name; do
+        listed "$name" "$1" || dirs+=("$BACKUP_DIR/data/$name")
+    done < <(find "$BACKUP_DIR/data" -mindepth 1 -maxdepth 1 -type d -printf '%f\0')
+    [ ${#dirs[@]} -eq 0 ] || find "${dirs[@]}" -type f -printf '%i\n' 2>/dev/null | LC_ALL=C sort | uniq -d || true
+}
+
 # remove_tree DIR: remove DIR, a snapshot or a part of one, read-only
 # directories in it included; its files keep their modes, since other
 # snapshots share them as hard links
@@ -313,18 +352,26 @@ remove_tree() {
 # in bytes of the snapshot, its number of files, the bytes of its files no
 # other snapshot shares (what deleting it frees), and its comment; with
 # HUMAN=true in the environment, as units exports it, the two sizes in IEC
-# units
+# units. Its caller holds the sequence lock. While a create or a delete
+# runs, which links and unlinks files as it goes, a file is the snapshot's
+# own when no other file of data/ holds it, their copies left out.
 with_sizes() {
-    local entry name dir size counts note
+    local entry name dir size counts note live shared=""
     local -a entries
     mapfile -t entries
     [ ${#entries[@]} -gt 0 ] || return 0
+    live=$(live_copies)
+    [ -z "$live" ] || shared=$(shared_inodes "$live")
     for entry in "${entries[@]}"; do
         name=${entry##*$'\t'}
         dir="$BACKUP_DIR/data/$name"
         if ! size=$(du -s -l -b -- "$dir" 2>/dev/null | cut -f1) ||
-           ! counts=$(find "$dir" -type f -printf '%n %s\n' 2>/dev/null |
-               LC_ALL=C awk '{ f++; if ($1 == 1) o += $2 } END { printf "%d\t%d\n", f, o }'); then
+           ! counts=$({ [ -z "$shared" ] || printf '%s\n' "$shared"; echo -; find "$dir" -type f -printf '%i %n %s\n' 2>/dev/null; } |
+               LIVE="$live" LC_ALL=C awk '
+                   $0 == "-" { files = 1; next }
+                   !files { shared[$1]; next }
+                   { f++; if (ENVIRON["LIVE"] == "" ? $2 == 1 : !($1 in shared)) o += $3 }
+                   END { printf "%d\t%d\n", f, o }'); then
             # delete renames a snapshot away first: one gone was deleted while
             # it was read and gets no record; any other failure is an error,
             # shown by reading it again

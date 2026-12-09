@@ -43,7 +43,9 @@ run() {
     units rsync "$HUMAN"
     enter_repo BACKUP_DIR
     [ "$SELECT_SURPLUS" = false ] || source_key KEEP '^[1-9][0-9]*$'
+    lock_sequence shared
     snapshot_entries | select_expired | select_surplus | select_records | with_sizes
+    unlock_sequence
 }
 
 # source_keys: in a backup source, the record "KEY<TAB>value<TAB>source" of

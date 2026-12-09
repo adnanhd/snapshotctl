@@ -293,3 +293,30 @@ def test_a_run_that_reads_takes_the_sequence_lock_it_cannot_write(sandbox: Sandb
     (sandbox.data().parent / "sequence").chmod(0o444)
     assert sandbox.run("create", "-n").returncode == 0
     assert sandbox.run("restore", "--delete", "-n", "1").returncode == 0
+
+
+def four_versions(box: Sandbox) -> None:
+    """Snapshots 1 to 3 of src, src/f holding 0, 1 and 2, src/h made before 2, so that 2 and 3 share it; then src/g
+    added for a fourth."""
+    box.run_ok("init")
+    for version in range(3):
+        (box.source / "f").write_text(f"{version}\n")
+        if version == 1:
+            (box.source / "h").write_text("h\n")
+        box.run_ok("create")
+    (box.source / "g").write_text("g\n")
+
+
+@pytest.mark.parametrize("writer, gate", [(("create", "-m", "note"), "copied"), (("delete", "2"), "removing")])
+def test_readers_see_the_snapshots_before_or_after_a_create_or_a_delete(sandbox: Sandbox, writer: tuple[str, ...],
+                                                                         gate: str) -> None:
+    """A create stops once rsync has made its copy, a delete of 2 before it removes it; every reader meanwhile prints
+    what it prints before that run or after it."""
+    four_versions(sandbox)
+    shim(sandbox, "rsync", GATE + f'{shutil.which("rsync")} "$@"\nstatus=$?\n'
+                           f'case "$GATE" in copied) gate ;; esac\nexit $status\n')
+    shim(sandbox, "rm", GATE + f'case "$GATE:$*" in removing:*.deleting-*) gate ;; esac\n'
+                        f'exec {shutil.which("rm")} "$@"\n')
+    readers_see_before_or_after(sandbox, list(writer), gate,
+                                [["list"], ["list", "--cached"], ["status"], ["check"], ["diff", "1"],
+                                 ["restore", "-n", "1"]])
