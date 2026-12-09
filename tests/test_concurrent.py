@@ -413,3 +413,15 @@ def test_inits_of_one_source_at_once_end_as_one_after_another(sandbox: Sandbox) 
         assert waited(result, str(sandbox.source / ".snapshotctl"))
     assert sandbox.config_value("BACKUP_DIR").startswith(str(roots[0]))
     assert not any(root.exists() for root in roots[1:])
+
+
+def test_runs_at_once_log_whole_lines_that_name_their_run(sandbox: Sandbox) -> None:
+    """Eight creates at once: each line of the log is whole and names the process of its run, rsync's as well."""
+    sandbox.run_ok("init")
+    results = [finish(run) for run in [start(sandbox, "create") for _ in range(8)]]
+    assert [result.returncode for result in results] == [0] * 8
+    log = next((sandbox.home / ".local/state" / TOOL.name).glob("*.log")).read_text()
+    created = re.findall(r"^\S+ \[(\d+)\] created snapshot (\d+) of ", log, re.M)
+    assert sorted(int(number) for _, number in created) == list(range(1, 9))
+    assert len({pid for pid, _ in created}) == 8
+    assert all(re.match(r"(\S+|\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[\d+\] ", line) for line in log.splitlines())
