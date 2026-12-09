@@ -20,7 +20,7 @@ from test_snapshotctl import eventually, record_ids, shim
 GATE = r'''
 gate() {
     touch "$GATES/$GATE.reached"
-    while [ ! -e "$GATES/$GATE.open" ]; do sleep 0.05; done
+    while [ ! -e "$GATES/$GATE.open" ]; do [ -d "$GATES" ] || exit 1; sleep 0.05; done
 }
 '''
 
@@ -180,3 +180,107 @@ def test_a_snapshot_shows_with_its_comment_and_expiry_written(sandbox: Sandbox) 
                            f'exec {shutil.which("mkdir")} "$@"\n')
     readers_see_before_or_after(sandbox, ["create", "--force-full", "-m", "note", "--expires", "2000-01-01"], "shown",
                                 [["list"], ["list", "--expired"]])
+
+
+def without_waits(stderr: str) -> str:
+    return "".join(line for line in stderr.splitlines(keepends=True)
+                   if not line.startswith(f"{TOOL.name}: waiting for "))
+
+
+def test_deletes_of_one_snapshot_at_once_end_as_one_after_another(sandbox: Sandbox) -> None:
+    """The first of four deletes of snapshot 2 stops before it moves it away; the others wait, then find it gone."""
+    sandbox.run_ok("init")
+    for _ in range(3):
+        sandbox.run_ok("create")
+    snapshot = sandbox.snapshot("2")
+    shim(sandbox, "mv", GATE + f'case "$GATE:$*" in delete:*.deleting-*) gate ;; esac\n'
+                        f'exec {shutil.which("mv")} "$@"\n')
+    first = start(sandbox, "delete", "2", gate="delete")
+    assert eventually(lambda: reached(sandbox, "delete"))
+    others = [start(sandbox, "delete", "2") for _ in range(3)]
+    settle(others)
+    open_gate(sandbox, "delete")
+    deleted, results = finish(first), [finish(run) for run in others]
+    again = sandbox.run("delete", "2")
+    assert deleted.returncode == 0 and f"{TOOL.name}: deleted snapshot 2\n" in deleted.stderr, deleted.stderr
+    for result in results:
+        assert (result.returncode, without_waits(result.stderr)) == (again.returncode, again.stderr)
+        assert waited(result, str(snapshot))
+    assert record_ids(sandbox.run_ok("list").stdout) == ["1", "3"]
+
+
+def three_versions(box: Sandbox) -> None:
+    """Snapshots 1 to 3 of src, src/f holding 0, 1 and 2."""
+    box.run_ok("init")
+    for version in range(3):
+        (box.source / "f").write_text(f"{version}\n")
+        box.run_ok("create")
+
+
+@pytest.mark.parametrize("reader, read", [(("restore", "2", "--to", "{root}/restored"), "restored/f"),
+                                          (("diff", "1", "2"), ""), (("diff", "2"), "")])
+def test_a_snapshot_read_is_deleted_after_its_reader_ends(sandbox: Sandbox, reader: tuple[str, ...],
+                                                          read: str) -> None:
+    """A reader of snapshot 2 stops before its rsync; four deletes of 2 meanwhile wait for it, then one deletes 2."""
+    three_versions(sandbox)
+    args = tuple(arg.format(root=sandbox.root) for arg in reader)
+    alone = outcome(sandbox, args)
+    snapshot = sandbox.snapshot("2")
+    shim(sandbox, "rsync", GATE + f'case "$GATE" in read) gate ;; esac\nexec {shutil.which("rsync")} "$@"\n')
+    reading = start(sandbox, *args, gate="read")
+    assert eventually(lambda: reached(sandbox, "read"))
+    deletes = [start(sandbox, "delete", "2") for _ in range(4)]
+    settle(deletes)
+    open_gate(sandbox, "read")
+    result = finish(reading)
+    assert (result.returncode, result.stdout) == alone, result.stderr
+    if read:
+        assert (sandbox.root / read).read_text() == "1\n"
+    results = [finish(run) for run in deletes]
+    assert sorted(result.returncode for result in results) == [0, 1, 1, 1]
+    assert all(waited(result, str(snapshot)) for result in results)
+
+
+def deleting_the_newest(box: Sandbox) -> subprocess.Popen[str]:
+    """delete 3, of snapshots 1 to 3, stopped where it points latest at 2, 3 being gone."""
+    shim(box, "ln", GATE + f'case "$GATE:$*" in relink:*/data/2_*) gate ;; esac\nexec {shutil.which("ln")} "$@"\n')
+    run = start(box, "delete", "3", gate="relink")
+    assert eventually(lambda: reached(box, "relink"))
+    return run
+
+
+def test_restore_delete_compares_with_the_newest_a_delete_leaves(sandbox: Sandbox) -> None:
+    """Snapshot 1 lacks g, which 2 and 3 hold: restore --delete 1 removes g, backed by the newest snapshot, also
+    while a delete of 3 has not yet pointed latest at 2."""
+    sandbox.run_ok("init")
+    sandbox.run_ok("create")
+    (sandbox.source / "g").write_text("g\n")
+    sandbox.run_ok("create")
+    sandbox.run_ok("create")
+    deleting = deleting_the_newest(sandbox)
+    restoring = start(sandbox, "restore", "--delete", "1")
+    settle([restoring])
+    open_gate(sandbox, "relink")
+    deleted, restored = finish(deleting), finish(restoring)
+    assert (deleted.returncode, restored.returncode) == (0, 0), restored.stderr
+    assert not (sandbox.source / "g").exists()
+
+
+@pytest.mark.parametrize("options", [("--if-changed",), ()])
+def test_a_create_reads_the_newest_a_delete_leaves(sandbox: Sandbox, options: tuple[str, ...]) -> None:
+    """While a delete of 3 has not yet pointed latest at 2, a create with nothing changed makes no snapshot with
+    --if-changed, and else one whose files are those of 2, hard-linked."""
+    sandbox.run_ok("init")
+    for _ in range(3):
+        sandbox.run_ok("create")
+    deleting = deleting_the_newest(sandbox)
+    creating = start(sandbox, "create", *options)
+    settle([creating])
+    open_gate(sandbox, "relink")
+    deleted, created = finish(deleting), finish(creating)
+    assert (deleted.returncode, created.returncode) == (0, 0), created.stderr
+    if options:
+        assert created.stdout == "" and record_ids(sandbox.run_ok("list").stdout) == ["1", "2"]
+    else:
+        new = sandbox.snapshot(record_ids(created.stdout)[0])
+        assert (new / "a.txt").stat().st_ino == (sandbox.snapshot("2") / "a.txt").stat().st_ino

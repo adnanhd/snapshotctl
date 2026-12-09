@@ -11,7 +11,7 @@ show_help() {
 }
 
 run() {
-    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0 human=false
+    local DRY_RUN=false FORCE_FULL=false IF_CHANGED=false data name status=0 parent=0 human=false NEWEST="" LATEST_FD=""
     local -a link_dest=() args=("$@")
     MESSAGE="" EXPIRES=""
     while [ $# -gt 0 ]; do
@@ -85,6 +85,7 @@ run() {
         fi
     fi
     release_source
+    [ -z "$LATEST_FD" ] || release "$LATEST_FD"
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"
     return "$parent"
@@ -126,23 +127,24 @@ expiry_date() {
 }
 
 # set_link_dest: link_dest, the rsync option that hard-links files
-# unchanged since the newest snapshot, data/latest, unless --force-full or
-# there is none
+# unchanged since the newest snapshot, which hold_latest keeps from a
+# delete while the copy is made, unless --force-full or there is none
 set_link_dest() {
-    if [ "$FORCE_FULL" = false ] && [ -d "$BACKUP_DIR/data/latest" ]; then
-        link_dest=(--link-dest="$BACKUP_DIR/data/latest")
-    fi
+    [ "$FORCE_FULL" = false ] || return 0
+    [ -n "$LATEST_FD" ] || hold_latest
+    [ -z "$NEWEST" ] || link_dest=(--link-dest="$NEWEST")
 }
 
-# unchanged_since_latest: whether the newest snapshot, data/latest, holds
-# every file of the source with its size and time, and none the source
-# lacks, as rsync's quick check sees them; false when there is none or
-# the comparison fails
+# unchanged_since_latest: whether the newest snapshot, which hold_latest
+# keeps from a delete, holds every file of the source with its size and
+# time, and none the source lacks, as rsync's quick check sees them; false
+# when there is none or the comparison fails
 unchanged_since_latest() {
     local changes
-    [ -d "$BACKUP_DIR/data/latest" ] || return 1
+    hold_latest
+    [ -n "$NEWEST" ] || return 1
     changes=$(rsync_records --archive "$EXACT_TIMES" --delete "${EXCLUDE_PARAMS[@]}" \
-        "$SOURCE_DIR/" "$BACKUP_DIR/data/latest/") ||
+        "$SOURCE_DIR/" "$NEWEST/") ||
         return 1
     [ -z "$changes" ]
 }

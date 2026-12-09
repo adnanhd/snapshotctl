@@ -35,6 +35,7 @@ run() {
     options=(--exclude="$CONFIG" --exclude="$IGNORE" "${options[@]}")
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "$id" || exit 1
+    hold_snapshot "${NAMES[0]}" "$id"
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
     snapshot="$BACKUP_DIR/data/${NAMES[0]}"
     sources=("$snapshot/")
@@ -102,17 +103,19 @@ protect_excluded() {
 
 # refuse_unbacked_deletions: die when rsync --delete, with the rules restore
 # uses, would remove from the target a path that the newest snapshot does
-# not hold as it is, which no snapshot could then bring back
+# not hold as it is, which no snapshot could then bring back; the newest
+# stays locked until the run ends
 refuse_unbacked_deletions() {
     local deleted path raw
     local -a unbacked=()
     [ -d "$target" ] || return 0
     deleted=$(rsync_records --archive --delete "${options[@]}" "${sources[@]}" "$target/" |
         LC_ALL=C awk -F '\t' '$2 == "removed" { print $1 }')
+    hold_latest
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         printf -v raw '%b' "$path"
-        held_unchanged "$target" "$BACKUP_DIR/data/latest" "$raw" || unbacked+=("$path")
+        [ -n "$NEWEST" ] && held_unchanged "$target" "$NEWEST" "$raw" || unbacked+=("$path")
     done <<<"$deleted"
     [ ${#unbacked[@]} -eq 0 ] ||
         die "restore --delete would remove what the newest snapshot does not hold; create a snapshot first:"$'\n'"$(printf '%s\n' "${unbacked[@]}")"

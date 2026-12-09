@@ -140,6 +140,11 @@ says `snapshotctl: waiting for PATH` on stderr. Creates take their numbers one a
 `sequence`, which `create -n` reads shared. Under the same lock a create shows its snapshot, its comment,
 expiry and excludes written before, and a delete hides one, each pointing `data/latest` at the newest.
 
+A delete locks the directory of each snapshot it removes; `restore` and `diff` lock the snapshots they read,
+shared, and `create` and `restore --delete` the newest, so that a snapshot is not removed while it is read. A
+delete that waited for another of the same snapshot finds it gone and says `no such snapshot`, as it would
+after that delete.
+
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file that every other command reads from the nearest directory

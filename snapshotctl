@@ -200,24 +200,75 @@ unlock_sequence() {
 }
 
 # require_snapshot ID...: NUMBERS and NAMES, the number and the name of
-# the snapshot each ID names by its number or its name, once each; an ID
-# that names none is said on stderr with the nearest snapshot, and the
-# status is then 1
+# the snapshot each ID names by its number or its name, once each, and
+# GIVEN, the ID that named it; an ID that names none is said on stderr
+# with the nearest snapshot, and the status is then 1
 require_snapshot() {
     local entries id found status=0
-    NUMBERS=() NAMES=()
+    NUMBERS=() NAMES=() GIVEN=()
     entries=$(snapshot_entries)
     for id in "$@"; do
         found=$(ID="$id" LC_ALL=C awk -F '\t' '$1 "" == ENVIRON["ID"] "" || $3 "" == ENVIRON["ID"] "" { print $1 "\t" $3; exit }' <<<"$entries")
         if [ -z "$found" ]; then
-            echo "$PROG: no such snapshot: $id$(nearest_snapshot "$id" "$entries")" >&2
+            no_snapshot "$id" "$entries"
             status=1
         elif [[ " ${NUMBERS[*]} " != *" ${found%%$'\t'*} "* ]]; then
             NUMBERS+=("${found%%$'\t'*}")
             NAMES+=("${found#*$'\t'}")
+            GIVEN+=("$id")
         fi
     done
     return "$status"
+}
+
+# no_snapshot ID [ENTRIES]: say on stderr that ID names no snapshot, with
+# the nearest of the snapshot entries ENTRIES, by default those there now
+no_snapshot() {
+    local entries
+    if [ $# -gt 1 ]; then entries=$2; else entries=$(snapshot_entries); fi
+    echo "$PROG: no such snapshot: $1$(nearest_snapshot "$1" "$entries")" >&2
+}
+
+# hold_snapshot NAME ID: keep the snapshot NAME, which ID names, locked
+# shared until the run ends, so that no delete removes it while it is
+# read; when a delete removed it while this run waited, the run ends as
+# it would after that delete, ID naming no snapshot. One that cannot be
+# opened is read unlocked.
+hold_snapshot() {
+    local dir="$BACKUP_DIR/data/$1"
+    if hold_dir "$dir" "$dir" shared; then
+        [ -d "$dir" ] && return 0
+    else
+        [ ! -e "$dir" ] || return 0
+    fi
+    no_snapshot "$2"
+    exit 1
+}
+
+# hold_latest: NEWEST, the snapshot data/latest points at, and LATEST_FD,
+# its lock, held shared until released, so that no delete removes it
+# while it is read; NEWEST is empty when there is no snapshot or latest
+# is broken. A delete renames a snapshot and moves latest on under the
+# sequence lock, under which latest is read.
+hold_latest() {
+    local link
+    LATEST_FD="" NEWEST=""
+    while :; do
+        lock_sequence shared
+        link=$(readlink -- "$BACKUP_DIR/data/latest") || link=""
+        [ -z "$link" ] || [[ "$link" = /* ]] || link="$BACKUP_DIR/data/$link"
+        if [ -z "$link" ] || ! { exec {HELD}<"$link"; } 2>/dev/null; then
+            unlock_sequence
+            return 0
+        fi
+        unlock_sequence
+        wait_for "$link" shared
+        if [ -d "$link" ]; then
+            NEWEST=$link LATEST_FD=$HELD
+            return 0
+        fi
+        release "$HELD"
+    done
 }
 
 # nearest_snapshot ID ENTRIES: "; did you mean N?" for the snapshot number
