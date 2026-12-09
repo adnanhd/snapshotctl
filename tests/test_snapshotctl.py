@@ -386,7 +386,7 @@ def test_diff_prints_one_record_per_changed_path(sandbox: Sandbox) -> None:
 def test_writes_are_logged_under_the_state_directory(sandbox: Sandbox) -> None:
     sandbox.run_ok("initialise")
     snapshot_id = record_ids(sandbox.run_ok("create").stdout)[0]
-    logs = list((sandbox.home / ".local/state/snapshotctl").iterdir())
+    logs = list((sandbox.home / ".local/state/snapshotctl").glob("*.log"))
     assert len(logs) == 1
     assert "initialised" in logs[0].read_text()
     assert f"created snapshot {snapshot_id} of" in logs[0].read_text()
@@ -758,7 +758,8 @@ def test_logs_are_private(sandbox: Sandbox) -> None:
     sandbox.run_ok("create")
     directory = sandbox.home / ".local/state/snapshotctl"
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-    assert [stat.S_IMODE(log.stat().st_mode) for log in directory.iterdir()] == [0o600]
+    assert list(directory.glob("*.log"))
+    assert {stat.S_IMODE(path.stat().st_mode) for path in directory.iterdir()} == {0o600}
 
 
 def test_diff_escapes_tab_newline_and_backslash_in_a_path(sandbox: Sandbox) -> None:
@@ -865,7 +866,7 @@ def test_long_paths_keep_their_names_under_name_max(sandbox: Sandbox) -> None:
     sandbox.run_ok("create", cwd=repository)
     names = [path.name for path in sandbox.backups.iterdir()]
     names += [path.name for path in (sandbox.home / ".local/state/snapshotctl").iterdir()]
-    assert len(names) == 2 and max(len(os.fsencode(name)) for name in names) <= 255
+    assert len(names) == 3 and max(len(os.fsencode(name)) for name in names) <= 255
 
 
 MAKE_DIRECTORIES = {"BINDIR": "bin", "LIBDIR": f"lib/{TOOL.name}", "BASH_COMPLETIONS_DIR": "share/bash-completion/completions",

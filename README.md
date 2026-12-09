@@ -150,6 +150,10 @@ meanwhile. The copy a create makes and the snapshot a delete removes stay locked
 readers leave them out, `check` reporting only what an interrupted run left, and a file is then a snapshot's own
 when no other directory of `data/` holds it.
 
+`restore` writes its target alone, under a lock in the state directory named by the target's path, which
+`create` takes shared for the source it reads, and `diff`, `create -n` and `restore -n` too once a run has made
+it.
+
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file that every other command reads from the nearest directory

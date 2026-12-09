@@ -320,3 +320,73 @@ def test_readers_see_the_snapshots_before_or_after_a_create_or_a_delete(sandbox:
     readers_see_before_or_after(sandbox, list(writer), gate,
                                 [["list"], ["list", "--cached"], ["status"], ["check"], ["diff", "1"],
                                  ["restore", "-n", "1"]])
+
+
+def version(number: int) -> str:
+    """The text of src/f and src/g in version NUMBER, each version of another size, as rsync's quick check of
+    a restore compares the size and the second a file was written."""
+    return f"{number}\n" * (number + 1)
+
+
+def two_versions(box: Sandbox) -> None:
+    """Snapshot 1 with src/f and src/g in version 0, 2 with version 1, and src then in version 2."""
+    box.run_ok("init")
+    for number in range(3):
+        for name in "fg":
+            (box.source / name).write_text(version(number))
+        if number < 2:
+            box.run_ok("create")
+
+
+def half_restoring(box: Sandbox, *args: str) -> subprocess.Popen[str]:
+    """restore ARGS, stopped once it has written all but g, which it writes next."""
+    real = shutil.which("rsync")
+    shim(box, "rsync", GATE + f'case "$GATE" in half) {real} --exclude=g "$@" || exit; gate; '
+                       f'exec {real} --exclude=f "$@" ;; esac\nexec {real} "$@"\n')
+    run = start(box, "restore", *args, gate="half")
+    assert eventually(lambda: reached(box, "half"))
+    return run
+
+
+def versions(directory: Path) -> tuple[str, str]:
+    return (directory / "f").read_text(), (directory / "g").read_text()
+
+
+def test_creates_during_a_restore_into_their_source_copy_it_before_or_after(sandbox: Sandbox) -> None:
+    """A restore of 1 into src stops with f written and g not; four creates meanwhile wait, then copy it whole."""
+    two_versions(sandbox)
+    restoring = half_restoring(sandbox, "1")
+    creates = [start(sandbox, "create") for _ in range(4)]
+    settle(creates)
+    open_gate(sandbox, "half")
+    assert finish(restoring).returncode == 0
+    results = [finish(run) for run in creates]
+    assert [result.returncode for result in results] == [0] * 4
+    for result in results:
+        assert versions(sandbox.snapshot(record_ids(result.stdout)[0])) in ((version(2),) * 2, (version(0),) * 2)
+        assert waited(result, str(sandbox.source))
+
+
+def test_restores_into_one_target_at_once_end_as_one_after_another(sandbox: Sandbox) -> None:
+    """A restore of 1 into a target stops with f written and g not; three restores of 2 into it meanwhile wait."""
+    two_versions(sandbox)
+    target = sandbox.root / "target"
+    first = half_restoring(sandbox, "1", "--to", str(target))
+    others = [start(sandbox, "restore", "2", "--to", str(target)) for _ in range(3)]
+    settle(others)
+    open_gate(sandbox, "half")
+    assert finish(first).returncode == 0
+    results = [finish(run) for run in others]
+    assert [result.returncode for result in results] == [0] * 3
+    assert versions(target) == (version(1),) * 2
+    assert all(waited(result, str(target)) for result in results)
+
+
+def test_diffs_with_the_source_see_it_before_or_after_a_restore(sandbox: Sandbox) -> None:
+    """A restore of 1 into src stops with f written and g not; diffs with src meanwhile print what they print
+    before it or after it."""
+    two_versions(sandbox)
+    real = shutil.which("rsync")
+    shim(sandbox, "rsync", GATE + f'case "$GATE" in half) {real} --exclude=g "$@" || exit; gate; '
+                           f'exec {real} --exclude=f "$@" ;; esac\nexec {real} "$@"\n')
+    readers_see_before_or_after(sandbox, ["restore", "1"], "half", [["diff", "1"], ["diff", "2"]])

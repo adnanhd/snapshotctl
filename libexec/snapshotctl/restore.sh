@@ -35,8 +35,10 @@ run() {
     options=(--exclude="$CONFIG" --exclude="$IGNORE" "${options[@]}")
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "$id" || exit 1
-    hold_snapshot "${NAMES[0]}" "$id"
     target="${target:-$(realpath -m -- "$SOURCE_DIR")}"
+    # one restore writes the target at a time, and no create or diff reads it meanwhile
+    if [ "$DRY_RUN" = true ]; then hold_tree "$target" read; else hold_tree "$target"; fi
+    hold_snapshot "${NAMES[0]}" "$id"
     snapshot="$BACKUP_DIR/data/${NAMES[0]}"
     sources=("$snapshot/")
     if [ ${#paths[@]} -gt 0 ]; then

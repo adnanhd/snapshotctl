@@ -42,6 +42,8 @@ run() {
     data="$BACKUP_DIR/data"
     build_exclude_params rsync
     hold_source
+    # no restore writes the source while it is read
+    if [ "$DRY_RUN" = true ]; then hold_tree "$SOURCE_DIR" read; else hold_tree "$SOURCE_DIR" shared; fi
     if [ ! -d "$SOURCE_DIR" ] || [ ! -r "$SOURCE_DIR" ] || [ ! -x "$SOURCE_DIR" ]; then
         [ "$DRY_RUN" = true ] || open_log
         say "$REPO_ROOT has no directory $SOURCE_DIR it can read, so no snapshot is made"
@@ -89,6 +91,7 @@ run() {
         release "$copy"
     fi
     release_source
+    release_tree
     [ -z "$LATEST_FD" ] || release "$LATEST_FD"
     create_in_parent "$@" || parent=$?
     [ "$status" -eq 0 ] || return "$status"

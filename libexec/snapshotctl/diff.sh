@@ -19,6 +19,8 @@ run() {
         die "diff takes one or two snapshot ids." $EXIT_INVALID_ARGS
     enter_repo SOURCE_DIR BACKUP_DIR
     require_snapshot "${ids[@]}" || exit 1
+    # no restore writes the source while it is compared
+    [ ${#ids[@]} -eq 2 ] || hold_tree "$SOURCE_DIR" read
     hold_snapshot "${NAMES[0]}" "${GIVEN[0]}"
     [ ${#NAMES[@]} -eq 1 ] || hold_snapshot "${NAMES[1]}" "${GIVEN[1]}"
     if [ ${#ids[@]} -eq 2 ]; then
