@@ -31,9 +31,11 @@ def gates(box: Sandbox) -> Path:
     return path
 
 
-def start(box: Sandbox, *args: str, gate: str = "", cwd: Path | None = None) -> subprocess.Popen[str]:
-    """TOOL with ARGS in CWD (src), started and left running; GATE names the gate it stops at."""
-    env = dict(box.env, GATES=str(gates(box)), GATE=gate)
+def start(box: Sandbox, *args: str, gate: str = "", cwd: Path | None = None,
+          env: dict[str, str] | None = None) -> subprocess.Popen[str]:
+    """TOOL with ARGS in CWD (src) and the variables ENV, started and left running; GATE names the gate it stops
+    at."""
+    env = dict(box.env, GATES=str(gates(box)), GATE=gate, **(env or {}))
     return subprocess.Popen([str(TOOL), *args], cwd=cwd or box.source, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="surrogateescape")
 
@@ -390,3 +392,24 @@ def test_diffs_with_the_source_see_it_before_or_after_a_restore(sandbox: Sandbox
     shim(sandbox, "rsync", GATE + f'case "$GATE" in half) {real} --exclude=g "$@" || exit; gate; '
                            f'exec {real} --exclude=f "$@" ;; esac\nexec {real} "$@"\n')
     readers_see_before_or_after(sandbox, ["restore", "1"], "half", [["diff", "1"], ["diff", "2"]])
+
+
+def test_inits_of_one_source_at_once_end_as_one_after_another(sandbox: Sandbox) -> None:
+    """The first of four inits of src, each with a backup root of its own, stops where it makes its storage; the
+    others wait, then find src a source already and make no storage."""
+    roots = [sandbox.root / f"root{number}" for number in range(4)]
+    shim(sandbox, "mkdir", GATE + f'case "$GATE:$*" in init:*/root0/*) gate ;; esac\n'
+                           f'exec {shutil.which("mkdir")} "$@"\n')
+    first = start(sandbox, "init", gate="init", env={"RSYNC_BACKUP_ROOT": str(roots[0])})
+    assert eventually(lambda: reached(sandbox, "init"))
+    others = [start(sandbox, "init", env={"RSYNC_BACKUP_ROOT": str(root)}) for root in roots[1:]]
+    settle(others)
+    open_gate(sandbox, "init")
+    results = [finish(first)] + [finish(run) for run in others]
+    assert [result.returncode for result in results] == [0] * 4
+    assert "initialised" in results[0].stderr
+    for result in results[1:]:
+        assert "holds a .snapshotctl already" in result.stderr, result.stderr
+        assert waited(result, str(sandbox.source / ".snapshotctl"))
+    assert sandbox.config_value("BACKUP_DIR").startswith(str(roots[0]))
+    assert not any(root.exists() for root in roots[1:])

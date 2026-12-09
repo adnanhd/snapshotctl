@@ -152,7 +152,7 @@ when no other directory of `data/` holds it.
 
 `restore` writes its target alone, under a lock in the state directory named by the target's path, which
 `create` takes shared for the source it reads, and `diff`, `create -n` and `restore -n` too once a run has made
-it.
+it. Of two inits of one source at once, the second waits for the first and finds its `.snapshotctl`.
 
 ## Configuration
 

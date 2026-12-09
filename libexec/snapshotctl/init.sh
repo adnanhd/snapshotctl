@@ -21,6 +21,9 @@ run() {
     done
     [ -z "$path" ] || [ -d "$path" ] || die "'$path' is not a directory." $EXIT_INVALID_ARGS
     REPO_ROOT=$(realpath "${path:-.}")
+    # of two inits at once, the second waits and finds the first's file
+    [ "$DRY_RUN" = true ] || hold "$(lock_file "$REPO_ROOT/$CONFIG")" "$REPO_ROOT/$CONFIG" ||
+        die "cannot lock $REPO_ROOT/$CONFIG."
     if [ -f "$REPO_ROOT/$CONFIG" ]; then
         say "$REPO_ROOT holds a $CONFIG already."
         return 0
