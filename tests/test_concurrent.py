@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -42,6 +44,22 @@ def start(box: Sandbox, *args: str, gate: str = "", cwd: Path | None = None,
 
 def finish(run: subprocess.Popen[str]) -> Result:
     out, err = run.communicate(timeout=120)
+    return Result(run.returncode, out, err)
+
+
+def piped(box: Sandbox, feed: str, verb: str, timeout: float = 60) -> Result | None:
+    """TOOL FEED piped into TOOL VERB in src, in a process group of their own; None, the group killed, if they
+    have not ended within TIMEOUT seconds."""
+    tool = shlex.quote(str(TOOL))
+    run = subprocess.Popen(["bash", "-c", f"set -o pipefail; {tool} {feed} | {tool} {verb}"], cwd=box.source,
+                           env=box.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, errors="surrogateescape", start_new_session=True)
+    try:
+        out, err = run.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(run.pid, signal.SIGKILL)
+        run.communicate()
+        return None
     return Result(run.returncode, out, err)
 
 
@@ -425,3 +443,19 @@ def test_runs_at_once_log_whole_lines_that_name_their_run(sandbox: Sandbox) -> N
     assert sorted(int(number) for _, number in created) == list(range(1, 9))
     assert len({pid for pid, _ in created}) == 8
     assert all(re.match(r"(\S+|\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[\d+\] ", line) for line in log.splitlines())
+
+
+def test_delete_reads_what_list_pipes_in_before_it_waits_for_the_lock_list_holds(sandbox: Sandbox) -> None:
+    """list writes more than a pipe holds under the sequence lock, and delete, which takes it, ends all the same."""
+    sandbox.run_ok("init")
+    for n in range(3):
+        sandbox.run_ok("create", "-m", f"{n} {'y' * 30000}")
+    hung = []
+    for feed, verb in [("list", "delete -n"), ("list", "delete")]:
+        result = piped(sandbox, feed, verb)
+        if result is None:
+            hung.append(f"{feed} | {verb}")
+        else:
+            assert result.returncode == 0, f"{feed} | {verb}: {result.stderr}"
+    assert not hung, f"these pipes did not end: {hung}"
+    assert sandbox.run_ok("list").stdout == ""
