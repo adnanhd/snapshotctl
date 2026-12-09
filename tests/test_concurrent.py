@@ -284,3 +284,12 @@ def test_a_create_reads_the_newest_a_delete_leaves(sandbox: Sandbox, options: tu
     else:
         new = sandbox.snapshot(record_ids(created.stdout)[0])
         assert (new / "a.txt").stat().st_ino == (sandbox.snapshot("2") / "a.txt").stat().st_ino
+
+
+def test_a_run_that_reads_takes_the_sequence_lock_it_cannot_write(sandbox: Sandbox) -> None:
+    """create -n and restore --delete -n lock the sequence shared, which needs no write permission on it."""
+    sandbox.run_ok("init")
+    sandbox.run_ok("create")
+    (sandbox.data().parent / "sequence").chmod(0o444)
+    assert sandbox.run("create", "-n").returncode == 0
+    assert sandbox.run("restore", "--delete", "-n", "1").returncode == 0
