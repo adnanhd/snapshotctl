@@ -184,8 +184,8 @@ ENVIRONMENT
 **RSYNC_BACKUP_ROOT**, **SNAPSHOTCTL\_**\ {\ **CONFIG**,\ **DATA**,\ **STATE**,\ **CACHE**\ }\_DIR
    The storage root, else that of *<config dir>/config*, else the data dir; the directories, else
    *$XDG\_\*\_HOME/snapshotctl*.
-   For the cache directory, *$RDM_CACHE_HOME/snapshotctl* comes before the XDG one when **RDM_CACHE_HOME**, the base of
-   every rdm tool's cache folder, is an absolute path; **list config** gives it the origin rdm.
+   For the cache directory, *$SDMR_CACHE_HOME/snapshotctl* comes before the XDG one when **SDMR_CACHE_HOME**, the base
+   of every SDM&R tool's cache folder, is an absolute path; **list config** gives it the origin sdmr.
    That file's **HUMAN_READABLE=false** keeps sizes in bytes on a terminal.
 
 FILES
