@@ -252,9 +252,12 @@ the snapshot without those files, which rsync names, and the status is
 <dd>
 <p>The storage root, else that of <em>&lt;config dir&gt;/config</em>,
 else the data dir; the directories, else
-<em>$XDG_*_HOME/snapshotctl</em>. That file's
-<strong>HUMAN_READABLE=false</strong> keeps sizes in bytes on a
-terminal.</p>
+<em>$XDG_*_HOME/snapshotctl</em>. For the cache directory,
+<em>$RDM_CACHE_HOME/snapshotctl</em> comes before the XDG one when
+<strong>RDM_CACHE_HOME</strong>, the base of every rdm tool's cache
+folder, is an absolute path; <strong>list config</strong> gives it the
+origin rdm. That file's <strong>HUMAN_READABLE=false</strong> keeps
+sizes in bytes on a terminal.</p>
 </dd>
 </dl>
 <h2 id="files">FILES</h2>

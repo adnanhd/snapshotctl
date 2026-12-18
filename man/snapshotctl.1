@@ -192,6 +192,10 @@ which rsync names, and the status is 0.
 \f[B]RSYNC_BACKUP_ROOT\f[R], \f[B]SNAPSHOTCTL_\f[R]{\f[B]CONFIG\f[R],\f[B]DATA\f[R],\f[B]STATE\f[R],\f[B]CACHE\f[R]}_DIR
 The storage root, else that of \f[I]<config dir>/config\f[R], else the
 data dir; the directories, else \f[I]$XDG_*_HOME/snapshotctl\f[R].
+For the cache directory, \f[I]$RDM_CACHE_HOME/snapshotctl\f[R] comes
+before the XDG one when \f[B]RDM_CACHE_HOME\f[R], the base of every rdm
+tool\(aqs cache folder, is an absolute path; \f[B]list config\f[R] gives
+it the origin rdm.
 That file\(aqs \f[B]HUMAN_READABLE=false\f[R] keeps sizes in bytes on a
 terminal.
 .PD

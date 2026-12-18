@@ -187,7 +187,7 @@ than these two in `config`, ends the run with status 3 and names the nearest key
 | config | `SNAPSHOTCTL_CONFIG_DIR`, else `$XDG_CONFIG_HOME/snapshotctl` | `~/.config/snapshotctl` |
 | data | `SNAPSHOTCTL_DATA_DIR`, else `$XDG_DATA_HOME/snapshotctl` | `~/.local/share/snapshotctl` |
 | state | `SNAPSHOTCTL_STATE_DIR`, else `$XDG_STATE_HOME/snapshotctl` | `~/.local/state/snapshotctl` |
-| cache | `SNAPSHOTCTL_CACHE_DIR`, else `$XDG_CACHE_HOME/snapshotctl` | `~/.cache/snapshotctl` |
+| cache | `SNAPSHOTCTL_CACHE_DIR`, else `$RDM_CACHE_HOME/snapshotctl`, else `$XDG_CACHE_HOME/snapshotctl` | `~/.cache/snapshotctl` |
 
 ## Exit status
 
