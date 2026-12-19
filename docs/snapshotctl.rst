@@ -186,7 +186,7 @@ ENVIRONMENT
    *$XDG\_\*\_HOME/snapshotctl*.
    For the cache directory, *$SDMR_CACHE_HOME/snapshotctl* comes before the XDG one when **SDMR_CACHE_HOME**, the base
    of every SDM&R tool's cache folder, is an absolute path; **list config** gives it the origin sdmr.
-   That file's **HUMAN_READABLE=false** keeps sizes in bytes on a terminal.
+   The keys of that file are listed by **list config** and on the Configuration page of the documentation.
 
 FILES
 =====

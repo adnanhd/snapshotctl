@@ -157,8 +157,7 @@ it. Of two inits of one source at once, the second waits for the first and finds
 ## Configuration
 
 `init` writes `.snapshotctl` into the source, a bash file that every other command reads from the nearest directory
-at or above the current one. `snapshotctl list config` prints the four directories and, in a source, its keys, each
-with `env`, `xdg`, `default`, `source` or `unset`.
+at or above the current one.
 
 ```sh
 SOURCE_DIR=./
@@ -168,26 +167,9 @@ DEBOUNCE=10
 HOLD_LOCK=/tmp/sync.lock
 ```
 
-| Key | Effect |
-| --- | --- |
-| `SOURCE_DIR` | What `create` copies, `diff` compares and `restore` restores into, relative to the file; `init` sets `./` |
-| `BACKUP_DIR` | The storage, `$RSYNC_BACKUP_ROOT/<name>` as `init` sets it |
-| `KEEP` | `list --surplus` names all but the newest KEEP snapshots; unset, none |
-| `DEBOUNCE` | `watch` prints its record DEBOUNCE seconds after the last change; unset or 0, one per change |
-| `HOLD_LOCK` | `create` reads the source under a shared lock on this file, for a writer that locks it while it writes |
-
-`RSYNC_BACKUP_ROOT` is taken from the environment, else from the file `config` in the config directory, else it is
-the data directory. That file may also set `HUMAN_READABLE=false`, which keeps the sizes of `status`, `list` and
-`create` in bytes on a terminal; by default a terminal shows them in IEC units, as `du -h` writes them, and
-`--human-readable` shows them so in a pipe too. A line of `.snapshotctl` that sets any other variable, or a key other
-than these two in `config`, ends the run with status 3 and names the nearest key.
-
-| Directory | Variable | Default |
-| --- | --- | --- |
-| config | `SNAPSHOTCTL_CONFIG_DIR`, else `$XDG_CONFIG_HOME/snapshotctl` | `~/.config/snapshotctl` |
-| data | `SNAPSHOTCTL_DATA_DIR`, else `$XDG_DATA_HOME/snapshotctl` | `~/.local/share/snapshotctl` |
-| state | `SNAPSHOTCTL_STATE_DIR`, else `$XDG_STATE_HOME/snapshotctl` | `~/.local/state/snapshotctl` |
-| cache | `SNAPSHOTCTL_CACHE_DIR`, else `$SDMR_CACHE_HOME/snapshotctl`, else `$XDG_CACHE_HOME/snapshotctl` | `~/.cache/snapshotctl` |
+The variables of `.snapshotctl` are listed in `man 5 snapshotctl`. The keys of the config file and the directories
+snapshotctl keeps, with the default and effect of each, are listed in the pages Configuration and Environment of the
+snapshotctl documentation; `snapshotctl list config` prints the keys in force, in a source with its own.
 
 ## Exit status
 
