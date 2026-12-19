@@ -45,11 +45,10 @@ source; <strong>create</strong> copies it into a new snapshot;
 <strong>delete</strong> removes the snapshots you name; and
 <strong>watch</strong> prints a record each time the source's files have
 changed, for the unit of <strong>snapshotctl</strong>(5). A snapshot's
-id is its number, 1, 2, 3 and so on, never given twice. Records go to
-standard output, one per line with tab-separated fields, and messages to
-standard error. Every command that writes takes <strong>-n</strong> to
-only report what it would do. Run it in the backed-up directory or below
-it, or name that with <strong>-C</strong>.</p>
+id is its number, never given twice. Records go to standard output, one
+tab-separated line each, and messages to standard error. Every writing
+command takes <strong>-n</strong> to only report. Run it in or below the
+source, or name it with <strong>-C</strong>.</p>
 <h2 id="examples">EXAMPLES</h2>
 <pre><code>snapshotctl init &amp;&amp; snapshotctl create
 snapshotctl restore --to /tmp/old 4 notes.txt
@@ -252,12 +251,9 @@ the snapshot without those files, which rsync names, and the status is
 <dd>
 <p>The storage root, else that of <em>&lt;config dir&gt;/config</em>,
 else the data dir; the directories, else
-<em>$XDG_*_HOME/snapshotctl</em>. For the cache directory,
-<em>$SDMR_CACHE_HOME/snapshotctl</em> comes before the XDG one when
-<strong>SDMR_CACHE_HOME</strong>, the base of every SDM&amp;R tool's
-cache folder, is an absolute path; <strong>list config</strong> gives it
-the origin sdmr. The keys of that file are listed by <strong>list
-config</strong> and on the Configuration page of the documentation.</p>
+<em>$XDG_*_HOME/snapshotctl</em>, the cache first under
+<strong>SDMR_CACHE_HOME</strong>. <strong>list config</strong> prints
+each with its origin, and the keys the Configuration page describes.</p>
 </dd>
 </dl>
 <h2 id="files">FILES</h2>

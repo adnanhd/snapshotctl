@@ -23,9 +23,9 @@ DESCRIPTION
 **snapshotctl** keeps numbered snapshots of a directory on a local disk. **init** makes the directory a backup
 source; **create** copies it into a new snapshot; **list**, **diff** and **restore** show what the snapshots hold and bring it back; **delete** removes the
 snapshots you name; and **watch** prints a record each time the source's files have changed, for the unit of
-**snapshotctl**\ (5). A snapshot's id is its number, 1, 2, 3 and so on, never given twice. Records go to standard
-output, one per line with tab-separated fields, and messages to standard error. Every command that writes takes
-**-n** to only report what it would do. Run it in the backed-up directory or below it, or name that with **-C**.
+**snapshotctl**\ (5). A snapshot's id is its number, never given twice. Records go to standard
+output, one tab-separated line each, and messages to standard error. Every writing command takes
+**-n** to only report. Run it in or below the source, or name it with **-C**.
 
 EXAMPLES
 ========
@@ -183,10 +183,8 @@ ENVIRONMENT
 
 **RSYNC_BACKUP_ROOT**, **SNAPSHOTCTL\_**\ {\ **CONFIG**,\ **DATA**,\ **STATE**,\ **CACHE**\ }\_DIR
    The storage root, else that of *<config dir>/config*, else the data dir; the directories, else
-   *$XDG\_\*\_HOME/snapshotctl*.
-   For the cache directory, *$SDMR_CACHE_HOME/snapshotctl* comes before the XDG one when **SDMR_CACHE_HOME**, the base
-   of every SDM&R tool's cache folder, is an absolute path; **list config** gives it the origin sdmr.
-   The keys of that file are listed by **list config** and on the Configuration page of the documentation.
+   *$XDG\_\*\_HOME/snapshotctl*, the cache first under **SDMR_CACHE_HOME**. **list config** prints each with its
+   origin, and the keys the Configuration page describes.
 
 FILES
 =====

@@ -14,13 +14,11 @@ copies it into a new snapshot; \f[B]list\f[R], \f[B]diff\f[R] and
 \f[B]delete\f[R] removes the snapshots you name; and \f[B]watch\f[R]
 prints a record each time the source\(aqs files have changed, for the
 unit of \f[B]snapshotctl\f[R](5).
-A snapshot\(aqs id is its number, 1, 2, 3 and so on, never given twice.
-Records go to standard output, one per line with tab\-separated fields,
-and messages to standard error.
-Every command that writes takes \f[B]\-n\f[R] to only report what it
-would do.
-Run it in the backed\-up directory or below it, or name that with
-\f[B]\-C\f[R].
+A snapshot\(aqs id is its number, never given twice.
+Records go to standard output, one tab\-separated line each, and
+messages to standard error.
+Every writing command takes \f[B]\-n\f[R] to only report.
+Run it in or below the source, or name it with \f[B]\-C\f[R].
 .SH EXAMPLES
 .IP
 .EX
@@ -191,13 +189,10 @@ which rsync names, and the status is 0.
 .TP
 \f[B]RSYNC_BACKUP_ROOT\f[R], \f[B]SNAPSHOTCTL_\f[R]{\f[B]CONFIG\f[R],\f[B]DATA\f[R],\f[B]STATE\f[R],\f[B]CACHE\f[R]}_DIR
 The storage root, else that of \f[I]<config dir>/config\f[R], else the
-data dir; the directories, else \f[I]$XDG_*_HOME/snapshotctl\f[R].
-For the cache directory, \f[I]$SDMR_CACHE_HOME/snapshotctl\f[R] comes
-before the XDG one when \f[B]SDMR_CACHE_HOME\f[R], the base of every
-SDM&R tool\(aqs cache folder, is an absolute path; \f[B]list config\f[R]
-gives it the origin sdmr.
-The keys of that file are listed by \f[B]list config\f[R] and on the
-Configuration page of the documentation.
+data dir; the directories, else \f[I]$XDG_*_HOME/snapshotctl\f[R], the
+cache first under \f[B]SDMR_CACHE_HOME\f[R].
+\f[B]list config\f[R] prints each with its origin, and the keys the
+Configuration page describes.
 .PD
 .SH FILES
 .PD 0
