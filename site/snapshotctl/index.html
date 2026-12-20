@@ -38,16 +38,16 @@ files hard-linked</p>
 [<em>ARG</em> ...]</p>
 <h2 id="description">DESCRIPTION</h2>
 <p><strong>snapshotctl</strong> keeps numbered snapshots of a directory
-on a local disk. <strong>init</strong> makes the directory a backup
+on a local disk: <strong>init</strong> makes the directory a backup
 source; <strong>create</strong> copies it into a new snapshot;
 <strong>list</strong>, <strong>diff</strong> and
 <strong>restore</strong> show what the snapshots hold and bring it back;
 <strong>delete</strong> removes the snapshots you name; and
 <strong>watch</strong> prints a record each time the source's files have
 changed, for the unit of <strong>snapshotctl</strong>(5). A snapshot's
-id is its number, never given twice. Records go to standard output, one
+id is its number, never given twice; records go to standard output, one
 tab-separated line each, and messages to standard error. Every writing
-command takes <strong>-n</strong> to only report. Run it in or below the
+command takes <strong>-n</strong> to only report; run it in or below the
 source, or name it with <strong>-C</strong>.</p>
 <h2 id="examples">EXAMPLES</h2>
 <pre><code>snapshotctl init &amp;&amp; snapshotctl create
@@ -56,9 +56,9 @@ snapshotctl list --older 30 | snapshotctl delete -n
 snapshotctl list --surplus | snapshotctl delete</code></pre>
 <h2 id="commands">COMMANDS</h2>
 <h3 id="snapshotctl-init--n-path">snapshotctl init [-n] [PATH]</h3>
-<p>Make PATH, or the current directory, a backup source: write its
-.snapshotctl and create its storage under $RSYNC_BACKUP_ROOT. initialise
-is an alias.</p>
+<p>Make PATH, or the current directory, a backup source. It writes its
+.snapshotctl and creates its storage under $RSYNC_BACKUP_ROOT.
+initialise is an alias.</p>
 <dl>
 <dt><strong>-n</strong>, <strong>--dry-run</strong></dt>
 <dd>

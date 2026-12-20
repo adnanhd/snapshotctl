@@ -67,14 +67,16 @@ a pattern with a \f[B]/\f[R] at the start or inside matches from the
 source\(aqs top; a line starting with \f[B]!\f[R] lets back in what an
 earlier line left out, though not from a directory left out, and with
 such a line a directory that holds nothing let back in is left out too.
+.PP
 Without the file the patterns are \f[B].cache\f[R], \f[B]tmp\f[R] and
 \f[B]__pycache__\f[R].
 \f[B]create\f[R] records them with the snapshot, and \f[B]restore
 \-\-delete\f[R] deletes nothing they match, today\(aqs or the recorded
 ones, nor anything in a directory they match; a \f[B]!\f[R] line does
 not narrow this.
-\f[B]restore\f[R] itself does not apply them: it brings back what the
-snapshot holds, and leaves both files as they are.
+.PP
+\f[B]restore\f[R] itself does not apply them, but brings back what the
+snapshot holds and leaves both files as they are.
 .SH WATCH UNIT
 The systemd user unit \f[I]snapshotctl\-watch\(at<name>.service\f[R]
 snapshots the source whose \f[I].snapshotctl\f[R] is in

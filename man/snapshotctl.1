@@ -7,18 +7,17 @@ hard\-linked
 [\f[B]\-V\f[R]] \f[I]COMMAND\f[R] [\f[I]ARG\f[R] ...]
 .SH DESCRIPTION
 \f[B]snapshotctl\f[R] keeps numbered snapshots of a directory on a local
-disk.
-\f[B]init\f[R] makes the directory a backup source; \f[B]create\f[R]
-copies it into a new snapshot; \f[B]list\f[R], \f[B]diff\f[R] and
-\f[B]restore\f[R] show what the snapshots hold and bring it back;
-\f[B]delete\f[R] removes the snapshots you name; and \f[B]watch\f[R]
-prints a record each time the source\(aqs files have changed, for the
-unit of \f[B]snapshotctl\f[R](5).
-A snapshot\(aqs id is its number, never given twice.
-Records go to standard output, one tab\-separated line each, and
-messages to standard error.
-Every writing command takes \f[B]\-n\f[R] to only report.
-Run it in or below the source, or name it with \f[B]\-C\f[R].
+disk: \f[B]init\f[R] makes the directory a backup source;
+\f[B]create\f[R] copies it into a new snapshot; \f[B]list\f[R],
+\f[B]diff\f[R] and \f[B]restore\f[R] show what the snapshots hold and
+bring it back; \f[B]delete\f[R] removes the snapshots you name; and
+\f[B]watch\f[R] prints a record each time the source\(aqs files have
+changed, for the unit of \f[B]snapshotctl\f[R](5).
+A snapshot\(aqs id is its number, never given twice; records go to
+standard output, one tab\-separated line each, and messages to standard
+error.
+Every writing command takes \f[B]\-n\f[R] to only report; run it in or
+below the source, or name it with \f[B]\-C\f[R].
 .SH EXAMPLES
 .IP
 .EX
@@ -29,8 +28,9 @@ snapshotctl list \-\-surplus | snapshotctl delete
 .EE
 .SH COMMANDS
 .SS snapshotctl init [\-n] [PATH]
-Make PATH, or the current directory, a backup source: write its
-\&.snapshotctl and create its storage under $RSYNC_BACKUP_ROOT.
+Make PATH, or the current directory, a backup source.
+It writes its .snapshotctl and creates its storage under
+$RSYNC_BACKUP_ROOT.
 initialise is an alias.
 .PD 0
 .TP 15n

@@ -20,12 +20,13 @@ SYNOPSIS
 DESCRIPTION
 ===========
 
-**snapshotctl** keeps numbered snapshots of a directory on a local disk. **init** makes the directory a backup
-source; **create** copies it into a new snapshot; **list**, **diff** and **restore** show what the snapshots hold and bring it back; **delete** removes the
-snapshots you name; and **watch** prints a record each time the source's files have changed, for the unit of
-**snapshotctl**\ (5). A snapshot's id is its number, never given twice. Records go to standard
-output, one tab-separated line each, and messages to standard error. Every writing command takes
-**-n** to only report. Run it in or below the source, or name it with **-C**.
+**snapshotctl** keeps numbered snapshots of a directory on a local disk: **init** makes the directory a backup source;
+**create** copies it into a new snapshot; **list**, **diff** and **restore** show what the snapshots hold and bring it
+back; **delete** removes the snapshots you name; and **watch** prints a record each time the source's files have
+changed, for the unit of **snapshotctl**\ (5).
+A snapshot's id is its number, never given twice; records go to standard output, one tab-separated line each, and
+messages to standard error.
+Every writing command takes **-n** to only report; run it in or below the source, or name it with **-C**.
 
 EXAMPLES
 ========
@@ -45,7 +46,7 @@ COMMANDS
 
 .. command init
 
-Make PATH, or the current directory, a backup source: write its .snapshotctl and create its storage under
+Make PATH, or the current directory, a backup source. It writes its .snapshotctl and creates its storage under
 $RSYNC_BACKUP_ROOT. initialise is an alias.
 
 **-n**, **--dry-run**

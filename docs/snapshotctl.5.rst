@@ -61,10 +61,13 @@ IGNORE FILE
 **gitignore**\ (5) reads it: a blank line or one starting with **#** is skipped; a name with no **/** matches at any
 depth; a pattern with a **/** at the start or inside matches from the source's top; a line starting with **!** lets
 back in what an earlier line left out, though not from a directory left out, and with such a line a directory that
-holds nothing let back in is left out too. Without the file the patterns are **.cache**, **tmp** and
+holds nothing let back in is left out too.
+
+Without the file the patterns are **.cache**, **tmp** and
 **\_\_pycache\_\_**. **create** records them with the snapshot, and **restore --delete** deletes nothing they match,
 today's or the recorded ones, nor anything in a directory they match; a **!** line does not narrow this.
-**restore** itself does not apply them: it brings back what the snapshot holds, and leaves both files as they are.
+
+**restore** itself does not apply them, but brings back what the snapshot holds and leaves both files as they are.
 
 WATCH UNIT
 ==========
